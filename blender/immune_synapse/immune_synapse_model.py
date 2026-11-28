@@ -1323,6 +1323,110 @@ if EXPORT_DIR:
         fh.write("\n".join(report) + "\n")
     log("STL files written to", d)
 
+
+# ================================================================ real PLA filament colours (opaque)
+# Bambu Lab PLA Basic / PLA Matte reference colours (hex as published by the maker, approximate on screen)
+PLA = {  # part-name key : (filament name, hex, matte?)
+    "Macrophage_Body": ("PLA Matte Lilac Purple", "AE96D4", True),
+    "Macrophage_Cytoplasm": ("PLA Matte Sakura Pink", "E8AFCF", True),
+    "M_Nucleus": ("PLA Basic Purple", "5E43B7", False),
+    "M_Golgi": ("PLA Basic Indigo Purple", "482960", False),
+    "M_Rough_ER": ("PLA Basic Indigo Purple", "482960", False),
+    "Smooth_ER": ("PLA Matte Ice Blue", "A3D8E1", True),
+    "T_Cell_Body": ("PLA Basic Pumpkin Orange", "FF9016", False),
+    "T_Cell_Cytoplasm": ("PLA Matte Mandarin Orange", "F99963", True),
+    "T_Nucleus": ("PLA Basic Brown", "9D432C", False),
+    "Nucleolus": ("PLA Matte Dark Chocolate", "4D3324", True),
+    "T_ER": ("PLA Matte Terracotta", "B15533", True),
+    "T_Golgi": ("PLA Matte Terracotta", "B15533", True),
+    "Mitochondria": ("PLA Basic Orange", "FF6A13", False),
+    "Cristae": ("PLA Basic Red", "C12E1F", False),
+    "Vesicles_MVB": ("PLA Basic Magenta", "EC008C", False),
+    "Vesicles": ("PLA Basic Yellow", "F4EE2A", False),
+    "Granules": ("PLA Basic Red", "C12E1F", False),
+    "Deep_granules": ("PLA Matte Plum", "950051", True),
+    "Lysosomes_dense": ("PLA Matte Plum", "950051", True),
+    "Lysosome": ("PLA Basic Bambu Green", "00AE42", False),
+    "Phagosome_core": ("PLA Matte Dark Chocolate", "4D3324", True),
+    "Phagosome": ("PLA Matte Mandarin Orange", "F99963", True),
+    "Ribosomes": ("PLA Basic Red", "C12E1F", False),
+    "Centrioles": ("PLA Basic Sunflower Yellow", "FEC600", False),
+    "M_Inclusions": ("PLA Matte Plum", "950051", True),
+    "T_Inclusions": ("PLA Basic Sunflower Yellow", "FEC600", False),
+    "TCR": ("PLA Basic Blue", "0A2989", False),
+    "MHC_II": ("PLA Basic Bambu Green", "00AE42", False),
+    "Antigen_Peptide": ("PLA Basic Orange", "FF6A13", False),
+    "CD4": ("PLA Basic Red", "C12E1F", False),
+    "CD28": ("PLA Basic Yellow", "F4EE2A", False),
+    "B7_CD80_CD86": ("PLA Basic Turquoise", "00B1B7", False),
+    "Base": ("PLA Matte Charcoal", "000000", True),
+    "Plate": ("PLA Basic Gold", "E4BD68", False),
+    "Clip": ("PLA Basic Gold", "E4BD68", False),
+    "Gold_Collars": ("PLA Basic Gold", "E4BD68", False),
+    "Plaque_Screws": ("PLA Basic Gold", "E4BD68", False),
+    "Text": ("PLA Basic Black", "000000", False),
+    "Rod": ("PLA Basic Silver", "A6A9AA", False),
+    "Post": ("PLA Basic Silver", "A6A9AA", False),
+    "Wire": ("PLA Basic Bronze", "847D48", False),
+}
+
+
+def _lin(h):
+    def c(v):
+        v = int(v, 16) / 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return (c(h[0:2]), c(h[2:4]), c(h[4:6]))
+
+
+_pla_cache = {}
+
+
+def pla_mat(fname, hexc, matte):
+    key = (fname, hexc)
+    if key in _pla_cache:
+        return _pla_cache[key]
+    m = bpy.data.materials.new("%s #%s" % (fname, hexc))
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    b = m.node_tree.nodes.get("Principled BSDF")
+    col = _lin(hexc)
+    vals = {"Base Color": (*col, 1), "Metallic": 0.0, "Roughness": 0.62 if matte else 0.38,
+            "Specular IOR Level": 0.35 if matte else 0.5, "Subsurface Weight": 0.0, "Transmission Weight": 0.0,
+            "Coat Weight": 0.0, "Emission Strength": 0.0}
+    for k, v in vals.items():
+        if k in b.inputs:
+            b.inputs[k].default_value = v
+    m.diffuse_color = (*col, 1)
+    _pla_cache[key] = m
+    return m
+
+
+def apply_pla(collections):
+    used = {}
+    keys = sorted(PLA, key=len, reverse=True)
+    for c in collections:
+        for ob in c.objects:
+            if ob.type != 'MESH':
+                continue
+            k = ob.name if ob.name in PLA else next((k for k in keys if k in ob.name), None)
+            if k is None:
+                continue
+            fname, hexc, matte = PLA[k]
+            m = pla_mat(fname, hexc, matte)
+            for i in range(len(ob.data.materials)):
+                ob.data.materials[i] = m          # same filament on the membrane rim / cut faces
+            if not ob.data.materials:
+                ob.data.materials.append(m)
+            used.setdefault("%s  #%s" % (fname, hexc), []).append(ob.name)
+    return used
+
+
+PLA_USED = apply_pla(PRINT_COLLS)
+for k in sorted(PLA_USED):
+    print("[PLA] %-36s %s" % (k, ", ".join(sorted(PLA_USED[k]))))
+
 # ================================================================ render scene (calibrated to the photo)
 bm = bmesh.new()
 p_box(bm, (-1500, -1200, -40), (1500, 480, -0.01))
