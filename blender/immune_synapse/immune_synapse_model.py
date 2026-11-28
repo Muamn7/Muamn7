@@ -935,66 +935,6 @@ for (u, v, r, c, dpt) in ((742, 498, 4.2, "Lysosomes_dense", 0.6), (680, 575, 3.
                           (590, 430, 1.6, "Granules", 0.6)):
     sphere("M_", place("M_", u, v, dpt * r), r, c)
 
-# ---- extra cytoplasm detail on the macrophage cut (the photo's interior is densely packed) ----
-mito3d("M_", place("M_", 600, 442, 0.3, 10), 14, 8)
-mito3d("M_", place("M_", 497, 525, 0.5, 75), 13, 7.5)
-mito3d("M_", place("M_", 650, 590, 0.2, -20), 13, 7.5)
-mito3d("M_", place("M_", 755, 548, 0.6, 40), 12, 7)
-M_SLOTS = [(MN_C, MN_R + 14.0)]                         # nucleus + its Golgi / ER stacks stay clear
-
-
-def free_place(prefix, u, v, r, depth):
-    M = place(prefix, u, v, depth)
-    if M is None:
-        return None
-    c = M @ Vector((0, 0, 0))
-    if any((c - q).length < rr + r + 1.2 for q, rr in M_SLOTS):
-        return None
-    if not inside(CORE_TREE[prefix], c - (M.to_3x3() @ Vector((0, 0, 1))) * (r + 0.5), 0.0):
-        return None
-    M_SLOTS.append((c, r))
-    return M
-
-
-random.seed(SEED + 11)
-for kind, n, rr in (("ring", 9, (2.6, 3.6)), ("Granules", 45, (0.9, 1.7)), ("Vesicles", 45, (0.9, 1.8)),
-                    ("Lysosomes_dense", 8, (2.4, 3.4)), ("Vesicles_MVB", 6, (1.4, 2.2)), ("Ribosomes", 12, (0.6, 0.6)),
-                    ("squiggle", 9, (0.9, 0.9))):
-    placed, tries = 0, 0
-    while placed < n and tries < n * 40:
-        tries += 1
-        u, v = random.uniform(478, 772), random.uniform(428, 598)
-        r = random.uniform(*rr)
-        if kind == "squiggle":
-            M = free_place("M_", u, v, 5.5, -0.2)
-            if M is None:
-                continue
-            ang = random.uniform(0, 2 * math.pi)
-            R_ = M @ Matrix.Rotation(ang, 4, 'Z')
-            L_ = random.uniform(11, 16)
-            ph = random.uniform(0, 6)
-            p_tube(G("M_", "Smooth_ER", True), [R_ @ Vector((x, 1.8 * math.sin(x / 2.6 + ph), 0.2)) for x in
-                                                 [-L_ / 2 + L_ * j / 36 for j in range(37)]], 0.85, 10)
-        elif kind == "ring":
-            M = free_place("M_", u, v, r + 0.9, 0.2)
-            if M is None:
-                continue
-            p_torus(G("M_", "Vesicles_MVB"), M, r, 0.85, 28, 10)
-        elif kind == "Ribosomes":
-            M = free_place("M_", u, v, 3.0, 0.0)
-            if M is None:
-                continue
-            for j in range(6):                            # small polysome cluster
-                a_ = j * 2 * math.pi / 6
-                sphere("M_", M @ Matrix.Translation((2.0 * math.cos(a_), 2.0 * math.sin(a_), 0.2)), 0.7, "Ribosomes")
-        else:
-            M = free_place("M_", u, v, r, random.uniform(-0.6, 0.3) * r)
-            if M is None:
-                continue
-            sphere("M_", M, r, kind)
-        placed += 1
-    log("  macrophage detail %-16s %d" % (kind, placed))
-
 # deeper granules floating in the gel (seen through the translucent cytoplasm)
 for prefix, (u0, u1, v0, v1), n in (("T_", (505, 700, 75, 255), 22), ("M_", (480, 770, 430, 595), 34)):
     tree = CORE_TREE[prefix]
