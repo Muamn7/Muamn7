@@ -705,11 +705,27 @@ pts = [K, far, far + VIEW * L, K + left_dir * L]
 MN_R = 52 * MM_PX
 MN_C = px_plane(607, 520, n_back, K + n_back * 12)
 MN_C.z = M_FLOOR + MN_R * 0.55
-cut_M = organic_cutter("cut_M", [(p.x, p.y) for p in pts], M_FLOOR, M_C.z + M_RZ + 40,
-                       [(MN_C - n_back * 10 + Vector((0, 0, 6)), (44.0, 34.0, 36.0)),        # scoop around the nucleus
-                        (K + back_dir * 75 + n_back * 4 + Vector((0, 0, 28)), (30.0, 22.0, 34.0))],
-                       voxel=1.2, rounding=40, noise=1.2,
-                       clamp=(Vector((M_C.x + 22, M_C.y - 40, M_C.z + 30)), (92.0, 112.0, 118.0)))   # same rounded bowl as the T cell
+n_left = Vector((-left_dir.y, left_dir.x, 0))
+n_left = n_left if n_left.dot(back_dir) > 0 else -n_left
+M_CLAMP_C, M_CLAMP_R = Vector((60.0, -60.0, 140.0)), (142.0, 165.0, 170.0)   # keeps the left pseudopodia whole
+
+
+def planar_cutter(name, inset=0.0):
+    """the photo's cut: flat back wall, flat left wall, flat floor, straight corner edge"""
+    k_ = K + n_back * inset + n_left * inset
+    f_ = far + n_back * inset - RIGHT_X * inset
+    poly_ = [k_, f_, f_ + VIEW * L, k_ + left_dir * L]
+    bm = bmesh.new()
+    p_prism(bm, [(p.x, p.y) for p in poly_], M_FLOOR + inset, M_C.z + M_RZ + 60)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = obj_from_bm(name, bm)
+    cb = bmesh.new()
+    p_ellipsoid(cb, Matrix.Translation(M_CLAMP_C), *[r - inset for r in M_CLAMP_R], 96, 48)
+    boolean(ob, obj_from_bm(name + "_clamp", cb), 'INTERSECT')
+    return ob
+
+
+cut_M = planar_cutter("cut_M")
 
 boolean(tcell, cut_T)
 boolean(macro, cut_M)
@@ -764,7 +780,7 @@ m_core, m_core0 = make_membrane(macro, macro_full, 5.0, "Macrophage_Cytoplasm", 
 t_core, t_core0 = make_membrane(tcell, tcell_full, 4.5, "T_Cell_Cytoplasm", C_TC, 0.8 / QUALITY)
 CORE_TREE = {"T_": bvh(t_core), "M_": bvh(m_core)}
 CUTTER = {"T_": cut_T, "M_": cut_M}
-SLICER = {k: offset_copy(v, -0.6, "slicer" + k) for k, v in CUTTER.items()}   # organelles end 0.6 mm proud of the cut
+SLICER = {"T_": offset_copy(cut_T, -0.6, "slicerT_"), "M_": planar_cutter("slicerM_", 0.6)}   # organelles end 0.6 mm proud of the cut
 
 # ================================================================ organelles embedded in the gel (pixel-driven)
 log("organelles")
@@ -872,19 +888,19 @@ for (u, v, r, c, dpt) in ((618, 90, 3.0, "Vesicles", -0.8), (568, 90, 2.4, "Gran
     sphere("T_", place("T_", u, v, dpt * r), r, c)
 
 # ---- macrophage ----
-cisternae("M_", "Golgi", MN_C, MN_R + 1.5, 5, vaz - 128, vaz - 58, -30, 68)
-ER_AZ0, ER_AZ1 = vaz - 8, vaz + 100
-for i in range(5):                                       # rough ER: thin stacked sheets curving round the nucleus
-    z0 = M_FLOOR + 2.0 + i * 3.8
+cisternae("M_", "Golgi", MN_C, MN_R + 1.2, 4, vaz - 112, vaz - 72, -8, 46, t=1.8, gap=1.1)
+ER_AZ0, ER_AZ1 = vaz + 8, vaz + 62
+for i in range(4):                                       # rough ER: thin stacked sheets curving round the nucleus
+    z0 = M_FLOOR + 2.0 + i * 3.4
     rz = math.sqrt(max(4.0, MN_R ** 2 - (z0 + 0.9 - MN_C.z) ** 2))
-    r_in, r_out = rz - 1.5, rz + 14.0
+    r_in, r_out = rz - 1.5, rz + 8.5
     pts_ = arc_pts(MN_C.x, MN_C.y, (r_in + r_out) / 2, ER_AZ0, ER_AZ1, 48)
     p_strip(G("M_", "Rough_ER"), pts_, r_out - r_in, z0, z0 + 1.8, Matrix())
-    for x, y in arc_pts(MN_C.x, MN_C.y, r_out - 3.0, ER_AZ0 + 5, ER_AZ1 - 5, 14):
+    for x, y in arc_pts(MN_C.x, MN_C.y, r_out - 2.0, ER_AZ0 + 4, ER_AZ1 - 4, 8):
         sphere("M_", Matrix.Translation((x, y, z0 + 1.9)), 0.75, "Rough_ER")
 a_end = math.radians(ER_AZ1)                             # thin end wall joins the sheets into one printable piece
-p_strip(G("M_", "Rough_ER"), [(MN_C.x + r * math.cos(a_end), MN_C.y + r * math.sin(a_end)) for r in (MN_R - 6, MN_R + 12)],
-        1.6, M_FLOOR - 2, M_FLOOR + 2.0 + 4 * 3.8 + 1.8, Matrix())
+p_strip(G("M_", "Rough_ER"), [(MN_C.x + r * math.cos(a_end), MN_C.y + r * math.sin(a_end)) for r in (MN_R - 6, MN_R + 7)],
+        1.6, M_FLOOR - 2, M_FLOOR + 2.0 + 3 * 3.4 + 1.8, Matrix())
 mito3d("M_", place("M_", 672, 468, 0.5, -32), 24, 15)
 mito3d("M_", place("M_", 505, 455, 1.0, 70), 15, 9)
 mito3d("M_", place("M_", 700, 585, 0.0, 15), 16, 9)
@@ -995,9 +1011,13 @@ inclusions("T_Inclusions", t_core0, tcell, 30, 1.1, 1.6, C_TC)
 
 # membrane rim faces (where the cut opened the membrane) get the rim material
 CUT_FACE_IDX = {}
+FLAT_IDX = {}
 for ob, cutter in ((macro, cut_M), (tcell, cut_T)):
     tree = bvh(cutter)
     CUT_FACE_IDX[ob.name] = [p.index for p in ob.data.polygons if tree.find_nearest(p.center)[3] < 1.6]
+for ob in (m_core, macro):                               # the macrophage cut is flat: shade its faces flat
+    tree = bvh(cut_M)
+    FLAT_IDX[ob.name] = [p.index for p in ob.data.polygons if tree.find_nearest(p.center)[3] < 0.3]
 
 
 # ================================================================ rods, posts, collars
@@ -1423,6 +1443,10 @@ def apply_pla(collections):
     return used
 
 
+for nm_, idx_ in FLAT_IDX.items():
+    me_ = bpy.data.objects[nm_].data
+    for i_ in idx_:
+        me_.polygons[i_].use_smooth = False
 PLA_USED = apply_pla(PRINT_COLLS)
 for k in sorted(PLA_USED):
     print("[PLA] %-36s %s" % (k, ", ".join(sorted(PLA_USED[k]))))
