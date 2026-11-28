@@ -1,0 +1,685 @@
+# =============================================================================
+#  SUSTAINABLE GARAGE  —  Northern Technical University, Mosul  (Dr. Fares)
+#  كراج مستدام — نموذج Blender احترافي (مواد PBR إجرائية + تفاصيل إنشائية)
+#
+#  Run: Blender 4.2+ / 5.x -> Scripting -> Open -> Run Script   (Cycles recommended)
+#  Geometry = engineering package rev P1 (59 stalls, 31 x CHS406.4, IPE330, Z200,
+#  320 PV modules, levels per sheet S-03). Units m, north = +Y.
+#  All objects are children of "GARAGE_ROOT". Cars are NOT included (add your own:
+#  collection "08_CARS_add_your_own" + empties "CAR_SLOT_Pxx" mark every stall).
+# =============================================================================
+import bpy, bmesh, math, json, random
+from mathutils import Vector
+
+# ---------------- PARAMETERS ----------------
+H_R = 0.33; TF = 0.0115; TW = 0.0075; BF = 0.16        # IPE 330
+PUR_H, PUR_B, PUR_L, PUR_T = 0.20, 0.065, 0.020, 0.002 # Z200x65x20x2
+MOD_T = 0.035                                          # module incl. frame
+COL_R = 0.2032                                         # CHS 406.4
+COL_TOP = {'north': 4.265, 'south': 3.00, 'west': 3.00, 'east': 3.00, 'arm': 3.00}
+HIGH_AT_COL = {'north': True, 'south': False, 'west': False, 'east': False, 'arm': False}
+STEEL_COLOUR = (0.80, 0.81, 0.82)     # RAL 9006 white-aluminium powder coat
+FASCIA_COLOUR = (0.055, 0.06, 0.065)  # RAL 7016 anthracite
+NIGHT = False                         # True = night scene (LEDs, indicators, display)
+ADD_CONTEXT = True                    # APPROXIMATE neighbouring buildings / roads
+SAMPLES = 128
+SEED = 3
+DATA = json.loads(r'''{"drive": [[[40.08, -55.872], [46.08, -56.886], [46.08, -31.55], [88.349, -31.55], [91.153, -25.55], [11.04, -25.55], [11.06, -0.08], [5.0, -0.036], [5.0, -8.3], [5.42, -8.3], [5.42, -22.3], [5.0, -22.3], [5.0, -29.625], [6.02, -29.53], [6.89, -48.03], [10.94, -47.54], [10.33, -32.36], [11.5, -32.321], [11.5, -31.55], [40.08, -31.55]]], "pad": [[[51.6, -41.6], [58.155, -41.6], [58.9, -38.972], [58.9, -38.0], [51.6, -38.0]]], "bed": [[[91.058, -25.399], [93.394, -20.4], [89.191, -20.4], [89.191, -25.399]], [[46.231, -56.759], [49.25, -57.269], [52.703, -44.207], [56.946, -45.318], [58.042, -41.451], [51.929, -41.433], [51.874, -41.384], [51.849, -41.304], [51.849, -38.296], [51.874, -38.216], [51.996, -38.149], [58.529, -38.152], [58.617, -38.204], [58.65, -38.285], [58.651, -39.3], [59.303, -37.001], [51.531, -37.001], [51.525, -47.294], [51.476, -47.367], [51.384, -47.401], [46.231, -47.401]], [[59.631, -35.842], [60.087, -34.234], [68.529, -36.655], [68.529, -31.701], [59.631, -31.701]], [[69.737, -37.001], [83.758, -41.021], [88.113, -31.701], [84.431, -31.701], [84.431, -36.854], [84.397, -36.946], [84.324, -36.995]], [[25.591, -31.701], [11.651, -31.701], [11.651, -32.166]], [[34.174, -31.701], [34.629, -46.485], [34.629, -31.701]], [[36.416, -55.101], [39.929, -55.695], [39.929, -55.101]], [[0.171, -8.149], [4.849, -8.149], [4.849, -0.185], [0.15, -0.151]], [[0.209, -22.451], [0.21, -22.786], [1.386, -22.608], [1.967, -29.757], [4.849, -29.488], [4.849, -22.451]]], "kerbs": [[1.83, -29.92, 4.999, -29.625], [4.999, -29.625, 4.999, -22.301], [4.999, -22.301, 0.119, -22.3], [0.119, -22.3, 0.119, -8.3], [0.119, -8.3, 4.999, -8.299], [4.999, -8.299, 4.999, -0.036], [4.999, -0.036, 0.0, 0.0], [0.0, 0.0, 0.06, -22.96], [0.06, -22.96, 1.25, -22.78], [1.25, -22.78, 1.83, -29.92], [34.74, -54.97, 40.079, -55.872], [40.079, -55.872, 40.079, -54.951], [40.079, -54.951, 34.779, -54.95], [34.779, -54.95, 34.779, -31.551], [34.779, -31.551, 11.501, -31.551], [11.501, -31.551, 11.501, -32.321], [11.501, -32.321, 34.02, -31.57], [34.02, -31.57, 34.74, -54.97], [57.05, -45.5, 58.24, -41.301], [58.24, -41.301, 52.0, -41.301], [52.0, -41.301, 51.999, -38.3], [51.999, -38.3, 58.5, -38.299], [58.5, -38.299, 58.501, -40.38], [58.501, -40.38, 60.19, -34.42], [60.19, -34.42, 83.84, -41.2], [83.84, -41.2, 88.349, -31.551], [88.349, -31.551, 84.281, -31.551], [84.281, -31.551, 84.28, -36.851], [84.28, -36.851, 68.68, -36.851], [68.68, -36.851, 68.679, -31.551], [68.679, -31.551, 59.481, -31.551], [59.481, -31.551, 59.481, -36.851], [59.481, -36.851, 51.381, -36.851], [51.381, -36.851, 51.381, -47.25], [51.381, -47.25, 46.081, -47.251], [46.081, -47.251, 46.081, -56.886], [46.081, -56.886, 49.36, -57.44], [49.36, -57.44, 52.81, -44.39], [52.81, -44.39, 57.05, -45.5], [93.63, -20.25, 89.041, -20.25], [89.041, -20.25, 89.041, -25.549], [89.041, -25.549, 91.154, -25.549], [91.154, -25.549, 93.63, -20.25]], "ANG": -12.494645437728519, "RM": [4.912000000000001, 66.76199999999999], "site": [[[11.06, -0.08], [0.0, 0.0], [0.06, -22.96], [1.25, -22.78], [1.83, -29.92], [6.02, -29.53], [6.89, -48.03], [10.94, -47.54], [10.33, -32.36], [34.02, -31.57], [34.74, -54.97], [49.36, -57.44], [52.81, -44.39], [57.05, -45.5], [60.19, -34.42], [83.84, -41.2], [93.63, -20.25], [11.04, -20.25]]], "land": [[[1.83, -29.92], [4.999, -29.625], [4.999, -22.301], [0.119, -22.3], [0.119, -8.3], [4.999, -8.299], [4.999, -0.036], [0.0, 0.0], [0.06, -22.96], [1.25, -22.78]], [[34.74, -54.97], [40.079, -55.872], [40.079, -54.951], [34.779, -54.95], [34.779, -31.551], [11.501, -31.551], [11.501, -32.321], [34.02, -31.57]], [[57.05, -45.5], [58.24, -41.301], [52.0, -41.301], [51.999, -38.3], [58.5, -38.299], [58.501, -40.38], [60.19, -34.42], [83.84, -41.2], [88.349, -31.551], [84.281, -31.551], [84.28, -36.851], [68.68, -36.851], [68.679, -31.551], [59.481, -31.551], [59.481, -36.851], [51.381, -36.851], [51.381, -47.25], [46.081, -47.251], [46.081, -56.886], [49.36, -57.44], [52.81, -44.39]], [[93.63, -20.25], [89.041, -20.25], [89.041, -25.549], [91.154, -25.549]]], "paved": [[[34.78, -54.95], [40.08, -54.95], [40.08, -55.872], [46.08, -56.886], [46.08, -47.25], [51.38, -47.25], [51.38, -36.85], [59.48, -36.85], [59.48, -31.55], [68.68, -31.55], [68.68, -36.85], [84.28, -36.85], [84.28, -31.55], [88.349, -31.55], [91.153, -25.55], [89.04, -25.55], [89.04, -20.25], [11.04, -20.25], [11.06, -0.08], [5.0, -0.036], [5.0, -8.3], [0.12, -8.3], [0.12, -22.3], [5.0, -22.3], [5.0, -29.625], [6.02, -29.53], [6.89, -48.03], [10.94, -47.54], [10.33, -32.36], [11.5, -32.321], [11.5, -31.55], [34.78, -31.55]], [[58.5, -40.383], [58.5, -38.3], [52.0, -38.3], [52.0, -41.3], [58.24, -41.3]]], "stalls": [{"id": "P01", "row": "arm", "b": [0.62, -11.1, 5.42, -8.3], "ev": false}, {"id": "P02", "row": "arm", "b": [0.62, -13.9, 5.42, -11.1], "ev": false}, {"id": "P03", "row": "arm", "b": [0.62, -16.7, 5.42, -13.9], "ev": false}, {"id": "P04", "row": "arm", "b": [0.62, -19.5, 5.42, -16.7], "ev": false}, {"id": "P05", "row": "arm", "b": [0.62, -22.3, 5.42, -19.5], "ev": false}, {"id": "P06", "row": "north", "b": [11.04, -25.55, 13.64, -20.75], "ev": false}, {"id": "P07", "row": "north", "b": [13.64, -25.55, 16.24, -20.75], "ev": false}, {"id": "P08", "row": "north", "b": [16.24, -25.55, 18.84, -20.75], "ev": false}, {"id": "P09", "row": "north", "b": [18.84, -25.55, 21.44, -20.75], "ev": false}, {"id": "P10", "row": "north", "b": [21.44, -25.55, 24.04, -20.75], "ev": false}, {"id": "P11", "row": "north", "b": [24.04, -25.55, 26.64, -20.75], "ev": false}, {"id": "P12", "row": "north", "b": [26.64, -25.55, 29.24, -20.75], "ev": false}, {"id": "P13", "row": "north", "b": [29.24, -25.55, 31.84, -20.75], "ev": false}, {"id": "P14", "row": "north", "b": [31.84, -25.55, 34.44, -20.75], "ev": false}, {"id": "P15", "row": "north", "b": [34.44, -25.55, 37.04, -20.75], "ev": false}, {"id": "P16", "row": "north", "b": [37.04, -25.55, 39.64, -20.75], "ev": false}, {"id": "P17", "row": "north", "b": [39.64, -25.55, 42.24, -20.75], "ev": false}, {"id": "P18", "row": "north", "b": [42.24, -25.55, 44.84, -20.75], "ev": false}, {"id": "P19", "row": "north", "b": [44.84, -25.55, 47.44, -20.75], "ev": false}, {"id": "P20", "row": "north", "b": [47.44, -25.55, 50.04, -20.75], "ev": false}, {"id": "P21", "row": "north", "b": [50.04, -25.55, 52.64, -20.75], "ev": false}, {"id": "P22", "row": "north", "b": [52.64, -25.55, 55.24, -20.75], "ev": false}, {"id": "P23", "row": "north", "b": [55.24, -25.55, 57.84, -20.75], "ev": false}, {"id": "P24", "row": "north", "b": [57.84, -25.55, 60.44, -20.75], "ev": false}, {"id": "P25", "row": "north", "b": [60.44, -25.55, 63.04, -20.75], "ev": false}, {"id": "P26", "row": "north", "b": [63.04, -25.55, 65.64, -20.75], "ev": false}, {"id": "P27", "row": "north", "b": [65.64, -25.55, 68.24, -20.75], "ev": false}, {"id": "P28", "row": "north", "b": [68.24, -25.55, 70.84, -20.75], "ev": false}, {"id": "P29", "row": "north", "b": [70.84, -25.55, 73.44, -20.75], "ev": false}, {"id": "P30", "row": "north", "b": [73.44, -25.55, 76.04, -20.75], "ev": false}, {"id": "P31", "row": "north", "b": [76.04, -25.55, 78.64, -20.75], "ev": false}, {"id": "P32", "row": "north", "b": [78.64, -25.55, 81.24, -20.75], "ev": false}, {"id": "P33", "row": "north", "b": [81.24, -25.55, 83.84, -20.75], "ev": false}, {"id": "P34", "row": "north", "b": [83.84, -25.55, 86.44, -20.75], "ev": false}, {"id": "P35", "row": "north", "b": [86.44, -25.55, 89.04, -20.75], "ev": false}, {"id": "P36", "row": "west", "b": [35.28, -34.15, 40.08, -31.55], "ev": false}, {"id": "P37", "row": "west", "b": [35.28, -36.75, 40.08, -34.15], "ev": false}, {"id": "P38", "row": "west", "b": [35.28, -39.35, 40.08, -36.75], "ev": false}, {"id": "P39", "row": "west", "b": [35.28, -41.95, 40.08, -39.35], "ev": false}, {"id": "P40", "row": "west", "b": [35.28, -44.55, 40.08, -41.95], "ev": false}, {"id": "P41", "row": "west", "b": [35.28, -47.15, 40.08, -44.55], "ev": false}, {"id": "P42", "row": "west", "b": [35.28, -49.75, 40.08, -47.15], "ev": false}, {"id": "P43", "row": "west", "b": [35.28, -52.35, 40.08, -49.75], "ev": false}, {"id": "P44", "row": "west", "b": [35.28, -54.95, 40.08, -52.35], "ev": false}, {"id": "P45", "row": "east", "b": [46.08, -34.25, 50.88, -31.55], "ev": true}, {"id": "P46", "row": "east", "b": [46.08, -36.85, 50.88, -34.25], "ev": false}, {"id": "P47", "row": "east", "b": [46.08, -39.45, 50.88, -36.85], "ev": false}, {"id": "P48", "row": "east", "b": [46.08, -42.05, 50.88, -39.45], "ev": false}, {"id": "P49", "row": "east", "b": [46.08, -44.65, 50.88, -42.05], "ev": false}, {"id": "P50", "row": "east", "b": [46.08, -47.25, 50.88, -44.65], "ev": false}, {"id": "P51", "row": "south", "b": [51.38, -36.35, 54.08, -31.55], "ev": true}, {"id": "P52", "row": "south", "b": [54.08, -36.35, 56.78, -31.55], "ev": true}, {"id": "P53", "row": "south", "b": [56.78, -36.35, 59.48, -31.55], "ev": true}, {"id": "P54", "row": "south", "b": [68.68, -36.35, 71.28, -31.55], "ev": false}, {"id": "P55", "row": "south", "b": [71.28, -36.35, 73.88, -31.55], "ev": false}, {"id": "P56", "row": "south", "b": [73.88, -36.35, 76.48, -31.55], "ev": false}, {"id": "P57", "row": "south", "b": [76.48, -36.35, 79.08, -31.55], "ev": false}, {"id": "P58", "row": "south", "b": [79.08, -36.35, 81.68, -31.55], "ev": false}, {"id": "P59", "row": "south", "b": [81.68, -36.35, 84.28, -31.55], "ev": false}], "strips": [[11.04, -20.75, 13.639999999999999, -20.25], [13.639999999999999, -20.75, 16.24, -20.25], [16.24, -20.75, 18.84, -20.25], [18.84, -20.75, 21.44, -20.25], [21.44, -20.75, 24.040000000000003, -20.25], [24.040000000000003, -20.75, 26.640000000000004, -20.25], [26.640000000000004, -20.75, 29.240000000000006, -20.25], [29.240000000000006, -20.75, 31.840000000000007, -20.25], [31.840000000000007, -20.75, 34.440000000000005, -20.25], [34.440000000000005, -20.75, 37.040000000000006, -20.25], [37.040000000000006, -20.75, 39.64000000000001, -20.25], [39.64000000000001, -20.75, 42.24000000000001, -20.25], [42.24000000000001, -20.75, 44.84000000000001, -20.25], [44.84000000000001, -20.75, 47.44000000000001, -20.25], [47.44000000000001, -20.75, 50.04000000000001, -20.25], [50.04000000000001, -20.75, 52.640000000000015, -20.25], [52.640000000000015, -20.75, 55.240000000000016, -20.25], [55.240000000000016, -20.75, 57.84000000000002, -20.25], [57.84000000000002, -20.75, 60.44000000000002, -20.25], [60.44000000000002, -20.75, 63.04000000000002, -20.25], [63.04000000000002, -20.75, 65.64000000000001, -20.25], [65.64000000000001, -20.75, 68.24000000000001, -20.25], [68.24000000000001, -20.75, 70.84, -20.25], [70.84, -20.75, 73.44, -20.25], [73.44, -20.75, 76.03999999999999, -20.25], [76.03999999999999, -20.75, 78.63999999999999, -20.25], [78.63999999999999, -20.75, 81.23999999999998, -20.25], [81.23999999999998, -20.75, 83.83999999999997, -20.25], [83.83999999999997, -20.75, 86.43999999999997, -20.25], [86.43999999999997, -20.75, 89.03999999999996, -20.25], [51.379999999999995, -36.85, 54.08, -36.35], [54.08, -36.85, 56.78, -36.35], [56.78, -36.85, 59.480000000000004, -36.35], [68.67999999999948, -36.85, 71.27999999999948, -36.35], [71.27999999999948, -36.85, 73.87999999999947, -36.35], [73.87999999999947, -36.85, 76.47999999999946, -36.35], [76.47999999999946, -36.85, 79.07999999999946, -36.35], [79.07999999999946, -36.85, 81.67999999999945, -36.35], [81.67999999999945, -36.85, 84.27999999999945, -36.35], [34.78, -34.15, 35.28, -31.55], [34.78, -36.75, 35.28, -34.15], [34.78, -39.35, 35.28, -36.75], [34.78, -41.95, 35.28, -39.35], [34.78, -44.550000000000004, 35.28, -41.95], [34.78, -47.150000000000006, 35.28, -44.550000000000004], [34.78, -49.75000000000001, 35.28, -47.150000000000006], [34.78, -52.35000000000001, 35.28, -49.75000000000001], [34.78, -54.95000000000001, 35.28, -52.35000000000001], [50.879999999999995, -34.25, 51.379999999999995, -31.55], [50.879999999999995, -36.85, 51.379999999999995, -34.25], [50.879999999999995, -39.45, 51.379999999999995, -36.85], [50.879999999999995, -42.050000000000004, 51.379999999999995, -39.45], [50.879999999999995, -44.650000000000006, 51.379999999999995, -42.050000000000004], [50.879999999999995, -47.25000000000001, 51.379999999999995, -44.650000000000006], [0.12, -11.100000000000001, 0.62, -8.3], [0.12, -13.900000000000002, 0.62, -11.100000000000001], [0.12, -16.700000000000003, 0.62, -13.900000000000002], [0.12, -19.500000000000004, 0.62, -16.700000000000003], [0.12, -22.300000000000004, 0.62, -19.500000000000004]], "rows": [{"row": "north", "seg": 0, "horiz": true, "v0": 11.04, "v1": 89.03999999999996, "cline": -20.5, "vcols": [13.639999999999999, 18.84, 24.040000000000003, 29.240000000000006, 34.440000000000005, 39.64000000000001, 44.84000000000001, 50.04000000000001, 55.240000000000016, 60.44000000000002, 65.64000000000001, 70.84, 76.03999999999999, 81.23999999999998, 86.43999999999997], "ids": ["N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9", "N10", "N11", "N12", "N13", "N14", "N15"]}, {"row": "south", "seg": 0, "horiz": true, "v0": 51.379999999999995, "v1": 59.480000000000004, "cline": -36.6, "vcols": [51.379999999999995, 56.78], "ids": ["S1", "S2"]}, {"row": "south", "seg": 1, "horiz": true, "v0": 68.67999999999948, "v1": 84.27999999999945, "cline": -36.6, "vcols": [71.27999999999948, 76.47999999999946, 81.67999999999945], "ids": ["S3", "S4", "S5"]}, {"row": "west", "seg": 0, "horiz": false, "v0": -54.95000000000001, "v1": -31.55, "cline": 35.03, "vcols": [-34.15, -39.35, -44.550000000000004, -49.75000000000001, -52.35000000000001], "ids": ["W1", "W2", "W3", "W4", "W5"]}, {"row": "east", "seg": 0, "horiz": false, "v0": -47.25000000000001, "v1": -31.55, "cline": 51.129999999999995, "vcols": [-34.25, -39.45, -44.650000000000006], "ids": ["E1", "E2", "E3"]}, {"row": "arm", "seg": 0, "horiz": false, "v0": -22.300000000000004, "v1": -8.3, "cline": 0.37, "vcols": [-8.3, -13.900000000000002, -19.500000000000004], "ids": ["A1", "A2", "A3"]}], "cols": [{"id": "N1", "row": "north", "x": 13.64, "y": -20.5}, {"id": "N2", "row": "north", "x": 18.84, "y": -20.5}, {"id": "N3", "row": "north", "x": 24.04, "y": -20.5}, {"id": "N4", "row": "north", "x": 29.24, "y": -20.5}, {"id": "N5", "row": "north", "x": 34.44, "y": -20.5}, {"id": "N6", "row": "north", "x": 39.64, "y": -20.5}, {"id": "N7", "row": "north", "x": 44.84, "y": -20.5}, {"id": "N8", "row": "north", "x": 50.04, "y": -20.5}, {"id": "N9", "row": "north", "x": 55.24, "y": -20.5}, {"id": "N10", "row": "north", "x": 60.44, "y": -20.5}, {"id": "N11", "row": "north", "x": 65.64, "y": -20.5}, {"id": "N12", "row": "north", "x": 70.84, "y": -20.5}, {"id": "N13", "row": "north", "x": 76.04, "y": -20.5}, {"id": "N14", "row": "north", "x": 81.24, "y": -20.5}, {"id": "N15", "row": "north", "x": 86.44, "y": -20.5}, {"id": "S1", "row": "south", "x": 51.38, "y": -36.6}, {"id": "S2", "row": "south", "x": 56.78, "y": -36.6}, {"id": "S3", "row": "south", "x": 71.28, "y": -36.6}, {"id": "S4", "row": "south", "x": 76.48, "y": -36.6}, {"id": "S5", "row": "south", "x": 81.68, "y": -36.6}, {"id": "W1", "row": "west", "x": 35.03, "y": -34.15}, {"id": "W2", "row": "west", "x": 35.03, "y": -39.35}, {"id": "W3", "row": "west", "x": 35.03, "y": -44.55}, {"id": "W4", "row": "west", "x": 35.03, "y": -49.75}, {"id": "W5", "row": "west", "x": 35.03, "y": -52.35}, {"id": "E1", "row": "east", "x": 51.13, "y": -34.25}, {"id": "E2", "row": "east", "x": 51.13, "y": -39.45}, {"id": "E3", "row": "east", "x": 51.13, "y": -44.65}, {"id": "A1", "row": "arm", "x": 0.37, "y": -8.3}, {"id": "A2", "row": "arm", "x": 0.37, "y": -13.9}, {"id": "A3", "row": "arm", "x": 0.37, "y": -19.5}], "yA": [-31.55, -25.55], "spur": [40.08, 46.08], "armx": [0.62, 5.42], "gate_y": -8.0, "CS": 0.5, "BK": 0.25, "LC": 5.5, "CD": 5.75, "tilt": {"north": 10, "south": 10, "west": 5, "east": 5, "arm": 5}, "mod": [2.278, 1.134, 0.02], "container": [52.2, -41.04, 58.26, -38.6], "tank": [60.2, -34.1, 68.2, -31.95], "ev_cols": ["S1", "S2", "E1"], "trees": [[3.25, -27.75, 0.99], [1.5, -6.15, 1.04], [3.12, -2.98, 1.09], [62.05, -32.82, 0.85], [67.31, -33.62, 0.87], [81.77, -38.15, 0.96], [48.18, -49.66, 0.8], [86.12, -33.88, 0.82], [48.44, -53.69, 1.06], [91.23, -22.22, 0.85]]}''')
+
+random.seed(SEED)
+for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
+for c in list(bpy.data.collections): bpy.data.collections.remove(c)
+for blk in (bpy.data.meshes, bpy.data.materials, bpy.data.curves, bpy.data.cameras, bpy.data.lights, bpy.data.node_groups):
+    for b in list(blk):
+        if b.users == 0: blk.remove(b)
+sc = bpy.context.scene; sc.unit_settings.system = 'METRIC'
+
+def coll(name, hide=False):
+    c = bpy.data.collections.new(name); sc.collection.children.link(c)
+    if hide: c.hide_viewport = True; c.hide_render = True
+    return c
+
+# =============================================================================
+#  MATERIAL LIBRARY (procedural PBR — no external textures needed)
+# =============================================================================
+def _new(name):
+    m = bpy.data.materials.new(name)
+    try: m.use_nodes = True
+    except Exception: pass
+    nt = m.node_tree; nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial'); out.location = (900, 0)
+    b = nt.nodes.new('ShaderNodeBsdfPrincipled'); b.location = (600, 0)
+    nt.links.new(b.outputs[0], out.inputs[0])
+    return m, nt, b
+def N(nt, t, x=0, y=0, **kw):
+    n = nt.nodes.new(t); n.location = (x, y)
+    for k, v in kw.items():
+        if k.startswith('in_'): n.inputs[k[3:].replace('_', ' ')].default_value = v
+        else: setattr(n, k, v)
+    return n
+def L(nt, a, b): nt.links.new(a, b)
+def ramp(nt, x, y, stops):
+    r = N(nt, 'ShaderNodeValToRGB', x, y); e = r.color_ramp
+    while len(e.elements) < len(stops): e.elements.new(0.5)
+    for el, (p, c) in zip(e.elements, stops):
+        el.position = p; el.color = (*c, 1) if len(c) == 3 else c
+    return r
+def coord(nt, kind='Object', scale=1.0):
+    tc = N(nt, 'ShaderNodeTexCoord', -1200, 0); mp = N(nt, 'ShaderNodeMapping', -1000, 0)
+    mp.inputs['Scale'].default_value = (scale, scale, scale); L(nt, tc.outputs[kind], mp.inputs['Vector']); return mp.outputs[0]
+def setin(b, name, v):
+    if name in b.inputs: b.inputs[name].default_value = v
+def bump(nt, b, height, strength, dist=0.02):
+    bp = N(nt, 'ShaderNodeBump', 400, -400, in_Strength=strength); bp.inputs['Distance'].default_value = dist
+    L(nt, height, bp.inputs['Height']); L(nt, bp.outputs[0], b.inputs['Normal']); return bp
+
+def m_asphalt(name, light):
+    m, nt, b = _new(name); v = coord(nt)
+    agg = N(nt, 'ShaderNodeTexVoronoi', -800, 200, in_Scale=220.0)
+    fine = N(nt, 'ShaderNodeTexNoise', -800, -50, in_Scale=60.0, in_Detail=10.0)
+    patch = N(nt, 'ShaderNodeTexNoise', -800, -300, in_Scale=0.35, in_Detail=4.0)
+    for t in (agg, fine, patch): L(nt, v, t.inputs['Vector'])
+    base = (0.105, 0.105, 0.10) if light else (0.045, 0.045, 0.045)
+    hi = (0.30, 0.29, 0.27) if light else (0.16, 0.155, 0.15)
+    r1 = ramp(nt, -500, 200, [(0.0, hi), (0.18, base), (1.0, base)]); L(nt, agg.outputs['Distance'], r1.inputs[0])
+    r2 = ramp(nt, -500, -300, [(0.35, (0.82, 0.82, 0.82)), (0.65, (1, 1, 1))]); L(nt, patch.outputs['Fac'], r2.inputs[0])
+    mix = N(nt, 'ShaderNodeMix', 0, 100, data_type='RGBA', blend_type='MULTIPLY'); mix.inputs['Factor'].default_value = 1.0
+    L(nt, r1.outputs[0], mix.inputs[6]); L(nt, r2.outputs[0], mix.inputs[7]); L(nt, mix.outputs[2], b.inputs['Base Color'])
+    rr = N(nt, 'ShaderNodeMapRange', -200, -150, in_To_Min=0.72, in_To_Max=0.95); L(nt, fine.outputs['Fac'], rr.inputs[0]); L(nt, rr.outputs[0], b.inputs['Roughness'])
+    hm = N(nt, 'ShaderNodeMath', 0, -400, operation='ADD'); L(nt, agg.outputs['Distance'], hm.inputs[0]); L(nt, fine.outputs['Fac'], hm.inputs[1])
+    bump(nt, b, hm.outputs[0], 0.35, 0.004); return m
+
+def m_pavers(name, c1, c2, joint=(0.30, 0.28, 0.24), w=0.20, h=0.10):
+    m, nt, b = _new(name); v = coord(nt)
+    br = N(nt, 'ShaderNodeTexBrick', -700, 100, offset=0.5, offset_frequency=2, squash=1.0)
+    br.inputs['Scale'].default_value = 1.0; br.inputs['Mortar Size'].default_value = 0.006; br.inputs['Mortar Smooth'].default_value = 0.3
+    br.inputs['Brick Width'].default_value = w; br.inputs['Row Height'].default_value = h
+    br.inputs['Color1'].default_value = (*c1, 1); br.inputs['Color2'].default_value = (*c2, 1); br.inputs['Mortar'].default_value = (*joint, 1)
+    br.inputs['Bias'].default_value = 0.0
+    nz = N(nt, 'ShaderNodeTexNoise', -700, -200, in_Scale=35.0, in_Detail=8.0)
+    for t in (br, nz): L(nt, v, t.inputs['Vector'])
+    mix = N(nt, 'ShaderNodeMix', -200, 100, data_type='RGBA', blend_type='OVERLAY'); mix.inputs['Factor'].default_value = 0.25
+    L(nt, br.outputs['Color'], mix.inputs[6]); L(nt, nz.outputs['Color'], mix.inputs[7]); L(nt, mix.outputs[2], b.inputs['Base Color'])
+    rr = N(nt, 'ShaderNodeMapRange', -200, -150, in_To_Min=0.78, in_To_Max=0.95); L(nt, nz.outputs['Fac'], rr.inputs[0]); L(nt, rr.outputs[0], b.inputs['Roughness'])
+    inv = N(nt, 'ShaderNodeMath', 0, -400, operation='SUBTRACT', in_Value=1.0); L(nt, br.outputs['Fac'], inv.inputs[1])
+    bump(nt, b, inv.outputs[0], 0.6, 0.01); return m
+
+def m_concrete(name, col=(0.58, 0.57, 0.54), speck=True, rough=0.85):
+    m, nt, b = _new(name); v = coord(nt)
+    nz = N(nt, 'ShaderNodeTexNoise', -700, 100, in_Scale=6.0, in_Detail=12.0)
+    vo = N(nt, 'ShaderNodeTexVoronoi', -700, -150, in_Scale=180.0)
+    for t in (nz, vo): L(nt, v, t.inputs['Vector'])
+    r = ramp(nt, -400, 100, [(0.3, tuple(c * 0.86 for c in col)), (0.7, tuple(min(1, c * 1.08) for c in col))]); L(nt, nz.outputs['Fac'], r.inputs[0])
+    if speck:
+        r2 = ramp(nt, -400, -150, [(0.0, (0.35, 0.34, 0.32)), (0.12, (1, 1, 1))]); L(nt, vo.outputs['Distance'], r2.inputs[0])
+        mx = N(nt, 'ShaderNodeMix', 0, 50, data_type='RGBA', blend_type='MULTIPLY'); mx.inputs['Factor'].default_value = 0.6
+        L(nt, r.outputs[0], mx.inputs[6]); L(nt, r2.outputs[0], mx.inputs[7]); L(nt, mx.outputs[2], b.inputs['Base Color'])
+    else: L(nt, r.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = rough
+    bump(nt, b, nz.outputs['Fac'], 0.15, 0.01); return m
+
+def m_paint(name, col, rough=0.55, emis=None):
+    m, nt, b = _new(name); v = coord(nt)
+    nz = N(nt, 'ShaderNodeTexNoise', -700, 0, in_Scale=12.0, in_Detail=6.0); L(nt, v, nz.inputs['Vector'])
+    r = ramp(nt, -400, 0, [(0.35, tuple(c * 0.80 for c in col)), (0.6, col)]); L(nt, nz.outputs['Fac'], r.inputs[0]); L(nt, r.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = rough
+    if emis: setin(b, 'Emission Color', (*emis[0], 1)); setin(b, 'Emission Strength', emis[1])
+    return m
+
+def m_metal(name, col, rough=0.35, metallic=1.0, spangle=False, aniso=0.0, coat=0.0):
+    m, nt, b = _new(name); v = coord(nt)
+    b.inputs['Base Color'].default_value = (*col, 1); b.inputs['Metallic'].default_value = metallic
+    if spangle:
+        vo = N(nt, 'ShaderNodeTexVoronoi', -700, -100, in_Scale=40.0); L(nt, v, vo.inputs['Vector'])
+        rr = N(nt, 'ShaderNodeMapRange', -300, -100, in_To_Min=rough * 0.6, in_To_Max=rough * 1.4); L(nt, vo.outputs['Distance'], rr.inputs[0]); L(nt, rr.outputs[0], b.inputs['Roughness'])
+    else:
+        nz = N(nt, 'ShaderNodeTexNoise', -700, -100, in_Scale=30.0, in_Detail=6.0); L(nt, v, nz.inputs['Vector'])
+        rr = N(nt, 'ShaderNodeMapRange', -300, -100, in_To_Min=rough * 0.85, in_To_Max=rough * 1.15); L(nt, nz.outputs['Fac'], rr.inputs[0]); L(nt, rr.outputs[0], b.inputs['Roughness'])
+    setin(b, 'Anisotropic', aniso); setin(b, 'Coat Weight', coat); setin(b, 'Coat Roughness', 0.08)
+    return m
+
+def m_pv(name):
+    """bifacial glass-glass module: 12 x 6 half-cut cells, busbars, glass coat"""
+    m, nt, b = _new(name)
+    tc = N(nt, 'ShaderNodeTexCoord', -1200, 0)
+    br = N(nt, 'ShaderNodeTexBrick', -800, 100, offset=0.0, offset_frequency=1, squash=1.0)
+    br.inputs['Scale'].default_value = 1.0; br.inputs['Mortar Size'].default_value = 0.004; br.inputs['Mortar Smooth'].default_value = 0.0
+    br.inputs['Brick Width'].default_value = 1.0 / 12; br.inputs['Row Height'].default_value = 1.0 / 6
+    br.inputs['Color1'].default_value = (0.006, 0.009, 0.022, 1); br.inputs['Color2'].default_value = (0.008, 0.012, 0.030, 1)
+    br.inputs['Mortar'].default_value = (0.16, 0.17, 0.19, 1)
+    wv = N(nt, 'ShaderNodeTexWave', -800, -200, wave_type='BANDS', bands_direction='Y'); wv.inputs['Scale'].default_value = 60.0; wv.inputs['Distortion'].default_value = 0.0
+    for t in (br, wv): L(nt, tc.outputs['UV'], t.inputs['Vector'])
+    bb = ramp(nt, -500, -200, [(0.0, (0, 0, 0)), (0.93, (0, 0, 0)), (0.97, (1, 1, 1))]); bb.color_ramp.interpolation = 'CONSTANT'
+    L(nt, wv.outputs['Fac'], bb.inputs[0])
+    mx = N(nt, 'ShaderNodeMix', -100, 100, data_type='RGBA', blend_type='MIX'); mx.inputs[7].default_value = (0.35, 0.37, 0.40, 1)
+    mf = N(nt, 'ShaderNodeMath', -300, -100, operation='MULTIPLY', in_Value=0.18); L(nt, bb.outputs[0], mf.inputs[0])
+    L(nt, mf.outputs[0], mx.inputs['Factor']); L(nt, br.outputs['Color'], mx.inputs[6]); L(nt, mx.outputs[2], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.22; b.inputs['Metallic'].default_value = 0.2
+    setin(b, 'Coat Weight', 0.7); setin(b, 'Coat Roughness', 0.04); setin(b, 'Coat IOR', 1.5); setin(b, 'Specular IOR Level', 0.4)
+    return m
+
+def m_stripes(name, c1, c2, scale=4.0, direction='DIAGONAL'):
+    m, nt, b = _new(name); v = coord(nt)
+    wv = N(nt, 'ShaderNodeTexWave', -700, 0, wave_type='BANDS', bands_direction=direction, wave_profile='SAW'); wv.inputs['Scale'].default_value = scale; wv.inputs['Distortion'].default_value = 0
+    L(nt, v, wv.inputs['Vector'])
+    r = ramp(nt, -400, 0, [(0.0, c1), (0.5, c2)]); r.color_ramp.interpolation = 'CONSTANT'; L(nt, wv.outputs['Fac'], r.inputs[0]); L(nt, r.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.4; return m
+
+def m_gravel(name):
+    m, nt, b = _new(name); v = coord(nt)
+    vo = N(nt, 'ShaderNodeTexVoronoi', -800, 100, in_Scale=55.0); vo2 = N(nt, 'ShaderNodeTexVoronoi', -800, -150, in_Scale=55.0, feature='F1')
+    for t in (vo, vo2): L(nt, v, t.inputs['Vector'])
+    r = ramp(nt, -400, 100, [(0.0, (0.36, 0.31, 0.24)), (0.4, (0.50, 0.44, 0.35)), (0.75, (0.30, 0.28, 0.25)), (1.0, (0.58, 0.54, 0.47))])
+    L(nt, vo.outputs['Color'], r.inputs[0]); L(nt, r.outputs[0], b.inputs['Base Color'])
+    inv = N(nt, 'ShaderNodeMath', -200, -150, operation='SUBTRACT', in_Value=1.0); L(nt, vo2.outputs['Distance'], inv.inputs[1])
+    b.inputs['Roughness'].default_value = 0.92; bump(nt, b, inv.outputs[0], 0.9, 0.02); return m
+
+def m_foliage(name, c1, c2):
+    m, nt, b = _new(name); v = coord(nt)
+    nz = N(nt, 'ShaderNodeTexNoise', -700, 0, in_Scale=3.0, in_Detail=6.0); L(nt, v, nz.inputs['Vector'])
+    vo = N(nt, 'ShaderNodeTexVoronoi', -700, -250, in_Scale=25.0); L(nt, v, vo.inputs['Vector'])
+    r = ramp(nt, -400, 0, [(0.3, c1), (0.7, c2)]); L(nt, nz.outputs['Fac'], r.inputs[0]); L(nt, r.outputs[0], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.7; setin(b, 'Subsurface Weight', 0.15)
+    bump(nt, b, vo.outputs['Distance'], 0.8, 0.05); return m
+
+def m_emit(name, col, strength):
+    m, nt, b = _new(name); b.inputs['Base Color'].default_value = (*col, 1); b.inputs['Roughness'].default_value = 0.3
+    setin(b, 'Emission Color', (*col, 1)); setin(b, 'Emission Strength', strength); return m
+
+def m_corrugated(name, col):
+    m, nt, b = _new(name); v = coord(nt)
+    wv = N(nt, 'ShaderNodeTexWave', -700, 0, wave_type='BANDS', bands_direction='X', wave_profile='SIN'); wv.inputs['Scale'].default_value = 3.6; wv.inputs['Distortion'].default_value = 0
+    L(nt, v, wv.inputs['Vector']); b.inputs['Base Color'].default_value = (*col, 1); b.inputs['Roughness'].default_value = 0.45; b.inputs['Metallic'].default_value = 0.3
+    bump(nt, b, wv.outputs['Fac'], 0.8, 0.03); return m
+
+E = 1.0 if NIGHT else 0.15   # emission scale for day/night
+MAT = dict(
+    asphalt_light = m_asphalt('Asphalt_high-albedo_cool_pavement', True),
+    asphalt_road  = m_asphalt('Asphalt_campus_road', False),
+    pavers        = m_pavers('Pavers_permeable_interlocking', (0.50, 0.47, 0.42), (0.43, 0.41, 0.37)),
+    strip         = m_concrete('Concrete_exposed_aggregate', (0.62, 0.60, 0.56)),
+    kerb          = m_concrete('Kerb_precast', (0.70, 0.69, 0.66), False, 0.8),
+    concrete      = m_concrete('Concrete_cast', (0.56, 0.55, 0.52)),
+    block         = m_pavers('Concrete_block_EI120', (0.62, 0.61, 0.58), (0.58, 0.57, 0.54), (0.45, 0.44, 0.42), 0.40, 0.20),
+    paint         = m_paint('Thermoplastic_white', (0.86, 0.86, 0.83)),
+    paint_y       = m_paint('Thermoplastic_yellow', (0.85, 0.62, 0.05)),
+    ev            = m_paint('EV_bay_green', (0.08, 0.42, 0.22), 0.6),
+    steel         = m_metal('Steel_powdercoat_RAL9006', STEEL_COLOUR, 0.40, 0.12, coat=0.25),
+    galv          = m_metal('Steel_hot-dip_galvanised', (0.72, 0.74, 0.76), 0.35, 1.0, spangle=True),
+    alu           = m_metal('Aluminium_anodised', (0.80, 0.81, 0.83), 0.28, 1.0, aniso=0.5),
+    fascia        = m_metal('ACP_fascia_RAL7016', FASCIA_COLOUR, 0.45, 0.25, coat=0.05),
+    darkmetal     = m_metal('Powdercoat_anthracite', (0.06, 0.065, 0.07), 0.4, 0.3),
+    pv            = m_pv('PV_bifacial_glass-glass'),
+    hazard        = m_stripes('Hazard_yellow_black', (0.90, 0.68, 0.03), (0.03, 0.03, 0.03), 6.0),
+    boom          = m_stripes('Boom_red_white', (0.80, 0.05, 0.04), (0.92, 0.92, 0.92), 1.2, 'X'),
+    rubber        = m_paint('Rubber_recycled', (0.035, 0.035, 0.035), 0.9),
+    gravel        = m_gravel('Gravel_xeric_mulch'),
+    leaf          = m_foliage('Foliage_olive', (0.20, 0.27, 0.12), (0.36, 0.40, 0.20)),
+    shrub         = m_foliage('Foliage_shrub', (0.22, 0.30, 0.10), (0.42, 0.45, 0.22)),
+    bark          = m_concrete('Bark', (0.30, 0.24, 0.18), False, 0.95),
+    soil          = m_concrete('Campus_soil_compacted', (0.30, 0.25, 0.19), True, 0.95),
+    plaster       = m_concrete('Plaster_context', (0.62, 0.59, 0.53), False, 0.9),
+    container     = m_corrugated('Container_corrugated', (0.84, 0.85, 0.84)),
+    glass_dark    = m_metal('Glass_dark', (0.02, 0.02, 0.025), 0.05, 0.0, coat=1.0),
+    plastic       = m_paint('Plastic_grey', (0.25, 0.26, 0.27), 0.5),
+    led           = m_emit('LED_diffuser_4000K', (1.0, 0.93, 0.82), 12.0 * E),
+    ind_g         = m_emit('Indicator_green', (0.1, 1.0, 0.25), 20.0 * E),
+    ind_r         = m_emit('Indicator_red', (1.0, 0.08, 0.04), 20.0 * E),
+    ind_b         = m_emit('Indicator_blue', (0.1, 0.4, 1.0), 20.0 * E),
+    screen        = m_emit('LED_screen_amber', (1.0, 0.55, 0.05), 6.0 + 6.0 * E),
+    sign_blue     = m_paint('Sign_blue', (0.02, 0.15, 0.45), 0.4),
+    sign_white    = m_emit('Sign_white_retro', (0.95, 0.95, 0.95), 0.6),
+    iron          = m_metal('Cast_iron', (0.10, 0.10, 0.10), 0.6, 0.8, spangle=True),
+)
+
+# =============================================================================
+#  GEOMETRY HELPERS
+# =============================================================================
+class MB:
+    def __init__(s): s.v = []; s.f = []; s.uv = []
+    def face(s, pts, uv=None):
+        i = len(s.v); s.v += [tuple(p) for p in pts]; s.f.append(tuple(range(i, i + len(pts)))); s.uv.append(uv or [(0, 0)] * len(pts))
+    def hexa(s, c, uvtop=None):
+        i = len(s.v); s.v += [tuple(p) for p in c]
+        for k, q in enumerate(((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))):
+            s.f.append(tuple(i + j for j in q))
+            s.uv.append(uvtop if (uvtop and k in (0, 1)) else [(0, 0)] * 4)
+    def box(s, x0, y0, z0, x1, y1, z1):
+        s.hexa([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)])
+    def poly(s, pts, z0, z1, top_only=False):
+        if sum(pts[k][0] * pts[(k + 1) % len(pts)][1] - pts[(k + 1) % len(pts)][0] * pts[k][1] for k in range(len(pts))) < 0: pts = pts[::-1]
+        n = len(pts)
+        if top_only: s.face([(x, y, z1) for x, y in pts]); return
+        i = len(s.v); s.v += [(x, y, z0) for x, y in pts] + [(x, y, z1) for x, y in pts]
+        s.f.append(tuple(i + k for k in range(n))[::-1]); s.uv.append([(0, 0)] * n)
+        s.f.append(tuple(i + n + k for k in range(n))); s.uv.append([(0, 0)] * n)
+        for k in range(n):
+            a, b = k, (k + 1) % n; s.f.append((i + a, i + b, i + n + b, i + n + a)); s.uv.append([(0, 0)] * 4)
+    def prism(s, prof3d_a, prof3d_b):
+        """two matching closed 3D profiles (lists) -> extruded solid"""
+        n = len(prof3d_a); i = len(s.v); s.v += list(prof3d_a) + list(prof3d_b)
+        s.f.append(tuple(i + k for k in range(n))[::-1]); s.uv.append([(0, 0)] * n)
+        s.f.append(tuple(i + n + k for k in range(n))); s.uv.append([(0, 0)] * n)
+        for k in range(n):
+            a, b = k, (k + 1) % n; s.f.append((i + a, i + b, i + n + b, i + n + a)); s.uv.append([(0, 0)] * 4)
+    def obj(s, name, material, col, bevel=0.0, smooth=False):
+        me = bpy.data.meshes.new(name); me.from_pydata(s.v, [], s.f); me.update()
+        uvl = me.uv_layers.new(name='UVMap'); k = 0
+        for poly, uvs in zip(me.polygons, s.uv):
+            for li, uv in zip(poly.loop_indices, uvs): uvl.data[li].uv = uv
+        bm = bmesh.new(); bm.from_mesh(me)
+        big = [f for f in bm.faces if len(f.verts) > 4]
+        if big: bmesh.ops.triangulate(bm, faces=big, quad_method='BEAUTY', ngon_method='BEAUTY')
+        bm.to_mesh(me); bm.free(); me.update()
+        o = bpy.data.objects.new(name, me); me.materials.append(material); col.objects.link(o); o.parent = ROOT
+        if bevel > 0:
+            md = o.modifiers.new('Bevel', 'BEVEL'); md.width = bevel; md.segments = 2; md.limit_method = 'ANGLE'
+            try: md.harden_normals = True
+            except Exception: pass
+        try: (me.shade_smooth if smooth else me.shade_flat)()
+        except Exception: pass
+        return o
+
+def cyl(name, p0, p1, r, material, col, seg=32, cap=True):
+    p0, p1 = Vector(p0), Vector(p1); d = p1 - p0
+    me = bpy.data.meshes.new(name); bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=cap, segments=seg, radius1=r, radius2=r, depth=d.length); bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name, me); me.materials.append(material); col.objects.link(o); o.parent = ROOT
+    o.location = (p0 + p1) / 2; o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = d.to_track_quat('Z', 'Y')
+    try: me.shade_smooth()
+    except Exception: pass
+    return o
+
+def blob(name, loc, radius, scale, material, col, sub=3, jitter=0.18, seed=0):
+    me = bpy.data.meshes.new(name); bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=radius)
+    rnd = random.Random(seed)
+    for v in bm.verts:
+        n = v.co.normalized(); k = 1 + jitter * (math.sin(n.x * 7 + seed) * math.cos(n.y * 5 + seed * 2) + rnd.uniform(-0.6, 0.6))
+        v.co = v.co * k
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.new(name, me); me.materials.append(material); col.objects.link(o); o.parent = ROOT; o.location = loc; o.scale = scale
+    try: me.shade_smooth()
+    except Exception: pass
+    return o
+
+def text(name, body, loc, rot, size, material, col, extrude=0.0):
+    cu = bpy.data.curves.new(name, 'FONT'); cu.body = body; cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = extrude
+    o = bpy.data.objects.new(name, cu); cu.materials.append(material); col.objects.link(o); o.parent = ROOT; o.location = loc; o.rotation_euler = rot
+    return o
+
+# =============================================================================
+#  SCENE STRUCTURE
+# =============================================================================
+ROOT = bpy.data.objects.new('GARAGE_ROOT', None); sc.collection.objects.link(ROOT)
+ROOT.rotation_euler = (0, 0, math.radians(DATA['ANG'])); ROOT.location = (DATA['RM'][0], DATA['RM'][1], 0)
+C = {k: coll(k) for k in ('01_GROUND_PAVING', '02_MARKINGS_SIGNAGE', '03_STRUCTURE_STEEL', '04_PV_CANOPY', '05_DRAINAGE_RAIN',
+                          '06_ELECTRICAL_SMART', '07_ACCESS_CONTROL', '08_LANDSCAPE', '09_CONTEXT_approximate')}
+C['cars'] = coll('08_CARS_add_your_own'); C['below'] = coll('10_BELOW_GRADE', hide=True); C['cam'] = coll('11_CAMERAS_LIGHTS')
+yA = DATA['yA']; CS = DATA['CS']; BK = DATA['BK']; LC = DATA['LC']; CD = DATA['CD']; ML, MW, MG = DATA['mod']
+UDIR = {'north': (0, -1), 'south': (0, 1), 'west': (1, 0), 'east': (-1, 0), 'arm': (1, 0)}
+def frame(row):
+    ux, uy = UDIR[row['row']]; cl = row['cline']
+    if row['horiz']: return lambda u, v, z: (v, cl + uy * u, z)
+    return lambda u, v, z: (cl + ux * u, v, z)
+def tos(row):
+    t = math.tan(math.radians(DATA['tilt'][row['row']])); hv = H_R / math.cos(math.radians(DATA['tilt'][row['row']]))
+    zc = COL_TOP[row['row']] + hv; s = -t if HIGH_AT_COL[row['row']] else t
+    return (lambda u: zc + s * u), hv
+def stall_row(st):
+    x0, y0, x1, y1 = st['b']
+    rr = next(rw for rw in DATA['rows'] if rw['row'] == st['row'] and rw['v0'] - 0.01 <= ((x0 + x1) / 2 if rw['horiz'] else (y0 + y1) / 2) <= rw['v1'] + 0.01)
+    v0, v1 = (x0, x1) if rr['horiz'] else (y0, y1)
+    return rr, v0, v1
+def heading(rr):
+    ux, uy = UDIR[rr['row']]; return math.atan2(uy, ux)
+
+# =============================================================================
+#  01 GROUND & PAVING
+# =============================================================================
+g = MB(); g.box(-160, -170, -0.40, 260, 120, -0.012); g.obj('Campus_ground', MAT['soil'], C['01_GROUND_PAVING'])
+g = MB()
+for p in DATA['drive']: g.poly(p, -0.25, 0.0)
+g.obj('Drive_aisles_asphalt_cool', MAT['asphalt_light'], C['01_GROUND_PAVING'])
+g = MB()
+for st in DATA['stalls']:
+    x0, y0, x1, y1 = st['b']; g.box(x0, y0, -0.25, x1, y1, 0.0)
+g.obj('Stalls_permeable_pavers', MAT['pavers'], C['01_GROUND_PAVING'])
+g = MB()
+for x0, y0, x1, y1 in DATA['strips']: g.box(x0, y0, -0.25, x1, y1, 0.01)
+g.obj('Column_strips_concrete', MAT['strip'], C['01_GROUND_PAVING'])
+g = MB()
+for p in DATA['pad']: g.poly(p, -0.25, 0.02)
+g.obj('Equipment_pad_concrete', MAT['concrete'], C['01_GROUND_PAVING'])
+g = MB()
+for p in DATA['land']: g.poly(p, -0.25, -0.03)
+g.obj('Planting_beds_base', MAT['soil'], C['08_LANDSCAPE'])
+g = MB()
+for p in DATA['bed']: g.poly(p, -0.10, 0.06)
+g.obj('Gravel_mulch_xeric', MAT['gravel'], C['08_LANDSCAPE'])
+g = MB()      # precast kerbs 150 x 250, top +0.12, set inside the bed edge
+for x0, y0, x1, y1 in DATA['kerbs']:
+    dx, dy = x1 - x0, y1 - y0; Ln = math.hypot(dx, dy); nx, ny = -dy / Ln, dx / Ln
+    c = [(x0, y0), (x1, y1), (x1 + nx * 0.15, y1 + ny * 0.15), (x0 + nx * 0.15, y0 + ny * 0.15)]
+    g.poly(c, -0.13, 0.12)
+g.obj('Kerbs_precast_150', MAT['kerb'], C['08_LANDSCAPE'], bevel=0.012)
+# trench drains with galvanised grating (entry & exit)
+for nm, (xa, xb, y) in (('Trench_drain_entry', (5.45, 11.0, DATA['gate_y'] + 2.2)), ('Trench_drain_exit', (6.65, 10.6, -44.0))):
+    g = MB(); g.box(xa, y - 0.1, -0.02, xb, y + 0.1, 0.003); o = g.obj(nm, MAT['iron'], C['05_DRAINAGE_RAIN'])
+    g = MB()
+    k = xa + 0.03
+    while k < xb - 0.02: g.box(k, y - 0.09, 0.0, k + 0.012, y + 0.09, 0.006); k += 0.035
+    g.obj(nm + '_bars', MAT['galv'], C['05_DRAINAGE_RAIN'])
+
+# =============================================================================
+#  02 MARKINGS & WAYFINDING
+# =============================================================================
+lines = MB(); evp = MB(); stops_ = MB(); stopy = MB(); seen = set()
+for st in DATA['stalls']:
+    rr, v0, v1 = stall_row(st); f = frame(rr); u0, u1 = CS / 2, CS / 2 + 4.8
+    for vv in (v0, v1):
+        for off in (-0.11, 0.11):
+            key = (rr['row'], round(vv + off, 3))
+            if key in seen: continue
+            seen.add(key); a = f(u0 + 0.05, vv + off - 0.05, 0); b = f(u1, vv + off + 0.05, 0)
+            x0_, x1_, y0_, y1_ = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+            lines.face([(x0_, y0_, 0.003), (x1_, y0_, 0.003), (x1_, y1_, 0.003), (x0_, y1_, 0.003)])
+    vm = (v0 + v1) / 2
+    if st['ev']:
+        a = f(u0 + 0.1, v0 + 0.22, 0); b = f(u1 - 0.1, v1 - 0.22, 0)
+        x0_, x1_, y0_, y1_ = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        evp.face([(x0_, y0_, 0.002), (x1_, y0_, 0.002), (x1_, y1_, 0.002), (x0_, y1_, 0.002)])
+    # rubber wheel stop (reverse parking: rear wheels), 1.65 x 0.15 x 0.10, two yellow reflectors
+    ca = f(u0 + 0.78, vm - 0.825, 0); cb = f(u0 + 0.93, vm + 0.825, 0)
+    stops_.box(min(ca[0], cb[0]), min(ca[1], cb[1]), 0.0, max(ca[0], cb[0]), max(ca[1], cb[1]), 0.10)
+    for vo in (-0.45, 0.45):
+        ca = f(u0 + 0.775, vm + vo - 0.12, 0); cb = f(u0 + 0.935, vm + vo + 0.12, 0)
+        stopy.box(min(ca[0], cb[0]), min(ca[1], cb[1]), 0.07, max(ca[0], cb[0]), max(ca[1], cb[1]), 0.102)
+    rot = heading(rr) - math.pi / 2 + math.pi
+    text('Paint_' + st['id'], st['id'], f(u1 - 0.55, vm, 0.004), (0, 0, rot), 0.42, MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+    if st['ev']: text('Paint_EV_' + st['id'], 'EV', f(2.7, vm, 0.004), (0, 0, rot), 0.9, MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+    e = bpy.data.objects.new('CAR_SLOT_' + st['id'], None); e.empty_display_type = 'ARROWS'; e.empty_display_size = 1.0
+    C['cars'].objects.link(e); e.parent = ROOT; e.location = f(CS / 2 - 0.30 + 2.45, vm, 0); e.rotation_euler = (0, 0, heading(rr))
+lines.obj('Bay_lines_double_thermoplastic', MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+evp.obj('EV_bays_green', MAT['ev'], C['02_MARKINGS_SIGNAGE'])
+stops_.obj('Wheel_stops_rubber', MAT['rubber'], C['02_MARKINGS_SIGNAGE'], bevel=0.02)
+stopy.obj('Wheel_stops_reflectors', MAT['paint_y'], C['02_MARKINGS_SIGNAGE'])
+arr = MB()
+def arrow(x, y, hdg, Ln=3.6, W=1.0):
+    c, s = math.cos(math.radians(hdg)), math.sin(math.radians(hdg))
+    pts = [(-Ln / 2, -0.16), (Ln / 2 - 1.0, -0.16), (Ln / 2 - 1.0, -W / 2), (Ln / 2, 0), (Ln / 2 - 1.0, W / 2), (Ln / 2 - 1.0, 0.16), (-Ln / 2, 0.16)]
+    arr.poly([(x + px * c - py * s, y + px * s + py * c) for px, py in pts], 0.0, 0.003, top_only=True)
+for a_ in [(8.2, -13, -90), (8.2, -19.5, -90), (22, -29.6, 0), (47, -29.6, 0), (76, -29.6, 0), (32, -27.4, 180), (62, -27.4, 180), (86, -27.4, 180),
+           (41.6, -40, -90), (44.6, -45, 90), (8.6, -35.5, -90)]:
+    arrow(*a_)
+arr.obj('Flow_arrows_thermoplastic', MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+text('Paint_SLOW', 'SLOW', (8.2, -10.0, 0.004), (0, 0, math.pi / 2), 0.9, MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+text('Paint_EXIT', 'EXIT', (8.6, -42.0, 0.004), (0, 0, math.pi / 2), 0.9, MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+text('Paint_STOP', 'STOP', (8.6, -38.6, 0.004), (0, 0, math.pi / 2), 0.7, MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+g = MB(); g.box(6.65, -38.15, 0.0, 10.6, -37.85, 0.003); g.obj('Stop_line', MAT['paint'], C['02_MARKINGS_SIGNAGE'])
+
+# =============================================================================
+#  03 STRUCTURE / 04 PV / 05 DRAINAGE / 06 ELECTRICAL — per canopy
+# =============================================================================
+def zprofile(u, z0):
+    """Z200 purlin cross-section (u,z) around anchor u, sitting on z0"""
+    t = PUR_T; h = PUR_H; b = PUR_B; l = PUR_L
+    return [(u - t / 2, z0), (u + b, z0), (u + b, z0 + l), (u + b - t, z0 + l), (u + b - t, z0 + t), (u + t / 2, z0 + t),
+            (u + t / 2, z0 + h), (u - b, z0 + h), (u - b, z0 + h - l), (u - b + t, z0 + h - l), (u - b + t, z0 + h - t), (u - t / 2, z0 + h - t)]
+col_ids = {}
+for rr in DATA['rows']:
+    f = frame(rr); z, hv = tos(rr); nm = f"{rr['row']}{rr['seg']}"; v0, v1 = rr['v0'], rr['v1']; ua, ub = -BK, LC
+    # module grid sets the canopy length: nearest whole module count (no bare purlins at row ends)
+    Lrow = v1 - v0; n = max(1, round((Lrow + MG) / (ML + MG)))
+    if rr['row'] == 'south' and rr['seg'] == 0: n = int((Lrow + MG) // (ML + MG))   # avoid overlap with east-spur canopy
+    ext = n * (ML + MG) - MG; vmid = (v0 + v1) / 2; v0, v1 = vmid - ext / 2 - 0.03, vmid + ext / 2 + 0.03
+    st_mb = MB(); plate = MB(); pur = MB(); pvm = MB(); frm = MB(); clamp = MB(); gut = MB(); fas = MB(); led_h = MB(); led_d = MB(); sens = MB(); cond = MB(); collar = MB()
+    zt = COL_TOP[rr['row']]
+    for vc, cid in zip(rr['vcols'], rr['ids']):
+        col_ids[cid] = (rr, vc)
+        cyl('Column_' + cid + '_CHS406', f(0, vc, 0.05), f(0, vc, zt), COL_R, MAT['steel'], C['03_STRUCTURE_STEEL'], 48)
+        cyl('Column_' + cid + '_impact_band', f(0, vc, 0.05), f(0, vc, 1.0), COL_R + 0.003, MAT['hazard'], C['03_STRUCTURE_STEEL'], 48)
+        a = f(-0.40, vc - 0.40, 0); b = f(0.40, vc + 0.40, 0)
+        collar.box(min(a[0], b[0]), min(a[1], b[1]), 0.0, max(a[0], b[0]), max(a[1], b[1]), 0.05)
+        a = f(-0.30, vc - 0.30, 0); b = f(0.30, vc + 0.30, 0)
+        plate.box(min(a[0], b[0]), min(a[1], b[1]), zt - 0.03, max(a[0], b[0]), max(a[1], b[1]), zt)
+        # IPE 330 rafter: flanges + web following slope; end plates
+        for (w, top_off, dep) in ((BF, 0.0, TF), (TW, TF, H_R - 2 * TF), (BF, H_R - TF, TF)):
+            q = [(ua, vc - w / 2), (ub, vc - w / 2), (ub, vc + w / 2), (ua, vc + w / 2)]
+            st_mb.hexa([f(uu, vv, z(uu) - top_off - dep) for uu, vv in q] + [f(uu, vv, z(uu) - top_off) for uu, vv in q])
+        for ue in (ua, ub - 0.012):
+            q = [(ue, vc - BF / 2), (ue + 0.012, vc - BF / 2), (ue + 0.012, vc + BF / 2), (ue, vc + BF / 2)]
+            plate.hexa([f(uu, vv, z(uu) - hv) for uu, vv in q] + [f(uu, vv, z(uu)) for uu, vv in q])
+        # haunch (20 mm) + web stiffeners over column
+        for side in (-1, 1):
+            vv0, vv1 = vc + side * 0.004, vc + side * 0.014
+            A = [f(0.20, vv0, z(0.20) - hv), f(0.90, vv0, z(0.90) - hv), f(0.20, vv0, z(0.20) - hv - 0.42)]
+            B = [f(0.20, vv1, z(0.20) - hv), f(0.90, vv1, z(0.90) - hv), f(0.20, vv1, z(0.20) - hv - 0.42)]
+            plate.prism(A, B)
+            for us in (-0.15, 0.15):
+                q = [(us - 0.006, vc + side * 0.004), (us + 0.006, vc + side * 0.004), (us + 0.006, vc + side * 0.077), (us - 0.006, vc + side * 0.077)]
+                plate.hexa([f(uu, vv, z(uu) - hv + TF) for uu, vv in q] + [f(uu, vv, z(uu) - TF) for uu, vv in q])
+        # fly braces (L50) bottom flange -> purlin, both sides, two positions
+        for uf in (1.25, 2.40):
+            for side in (-1, 1):
+                p0 = f(uf, vc, z(uf) - hv + 0.01); p1 = f(uf + 0.55, vc + side * 0.55, z(uf + 0.55) + 0.02)
+                cyl(f'FlyBrace_{cid}_{uf}_{side}', p0, p1, 0.018, MAT['galv'], C['03_STRUCTURE_STEEL'], 6)
+        # electrical conduit down the column face (towards stall)
+        cond_p0 = f(COL_R + 0.03, vc + 0.12, 0.05); cond_p1 = f(COL_R + 0.03, vc + 0.12, zt - 0.05)
+        cyl('Conduit_' + cid, cond_p0, cond_p1, 0.016, MAT['plastic'], C['06_ELECTRICAL_SMART'], 10)
+        # column ID plate
+        ro = heading(rr) + math.pi / 2
+        text('ID_' + cid, cid, f(COL_R + 0.006, vc, 2.1), (math.pi / 2, 0, ro), 0.16, MAT['darkmetal'], C['02_MARKINGS_SIGNAGE'])
+        # north row: rain pipe under rafter tip -> column (1 % fall) with clips
+        if rr['row'] == 'north':
+            pz = z(LC) - hv - 0.10
+            cyl('RainPipe_' + cid, f(LC - 0.12, vc + 0.13, pz), f(0.24, vc + 0.13, pz - 0.01 * (LC - 0.36)), 0.055, MAT['galv'], C['05_DRAINAGE_RAIN'], 16)
+            cyl('RainPipe_' + cid + '_elbow', f(0.24, vc + 0.13, pz - 0.051), f(0.24, vc + 0.13, z(0.24) - hv - 0.43), 0.055, MAT['galv'], C['05_DRAINAGE_RAIN'], 16)
+    collar.obj('Column_collars_' + nm, MAT['concrete'], C['03_STRUCTURE_STEEL'], bevel=0.015)
+    st_mb.obj('Rafters_IPE330_' + nm, MAT['steel'], C['03_STRUCTURE_STEEL'], bevel=0.003)
+    plate.obj('Plates_haunches_' + nm, MAT['steel'], C['03_STRUCTURE_STEEL'], bevel=0.002)
+    # purlins Z200 (6) along the row
+    us = [ua + 0.12 + i * (CD - 0.24) / 5 for i in range(6)]
+    for uu in us:
+        pr = zprofile(uu, z(uu)); pur.prism([f(a, v0 - 0.05, b) for a, b in pr], [f(a, v1 + 0.05, b) for a, b in pr])
+    pur.obj('Purlins_Z200_' + nm, MAT['galv'], C['03_STRUCTURE_STEEL'])
+    # PV modules (glass with UV cells) + aluminium frames + clamps
+    off = 0.03
+    zb = lambda uu: z(uu) + PUR_H + 0.002
+    nmods = 0
+    for i in range(n):
+        va = v0 + off + i * (ML + MG); vb = va + ML
+        for j in range(5):
+            u_0 = ua + j * (MW + MG); u_1 = u_0 + MW; e_ = 0.012
+            q = [(u_0 + e_, va + e_), (u_1 - e_, va + e_), (u_1 - e_, vb - e_), (u_0 + e_, vb - e_)]
+            uvq = [(0, 0), (0, 1), (1, 1), (1, 0)]
+            pvm.hexa([f(uu, vv, zb(uu) + 0.010) for uu, vv in q] + [f(uu, vv, zb(uu) + MOD_T - 0.004) for uu, vv in q], uvtop=uvq)
+            for (qa, qb, qc, qd) in (((u_0, va), (u_1, va), (u_1, va + e_), (u_0, va + e_)), ((u_0, vb - e_), (u_1, vb - e_), (u_1, vb), (u_0, vb)),
+                                     ((u_0, va), (u_0 + e_, va), (u_0 + e_, vb), (u_0, vb)), ((u_1 - e_, va), (u_1, va), (u_1, vb), (u_1 - e_, vb))):
+                qq = [qa, qb, qc, qd]; frm.hexa([f(uu, vv, zb(uu)) for uu, vv in qq] + [f(uu, vv, zb(uu) + MOD_T) for uu, vv in qq])
+            nmods += 1
+        for uu in us:   # clamps at module joints on every purlin
+            for vv in (va, vb):
+                q = [(uu - 0.025, vv - 0.015), (uu + 0.025, vv - 0.015), (uu + 0.025, vv + 0.015), (uu - 0.025, vv + 0.015)]
+                clamp.hexa([f(a, b, zb(a) + MOD_T - 0.005) for a, b in q] + [f(a, b, zb(a) + MOD_T + 0.008) for a, b in q])
+    o = pvm.obj('PV_modules_' + nm, MAT['pv'], C['04_PV_CANOPY']); o['modules'] = nmods
+    frm.obj('PV_frames_' + nm, MAT['alu'], C['04_PV_CANOPY']); clamp.obj('PV_clamps_' + nm, MAT['alu'], C['04_PV_CANOPY'])
+    # gutter (U 200x150, galvanised) on low edge, with end caps
+    ug = (LC + 0.10) if HIGH_AT_COL[rr['row']] else (ua - 0.10)
+    zgt = (z(LC) - hv + 0.03) if HIGH_AT_COL[rr['row']] else (z(ua) + 0.03)
+    prof = [(ug - 0.10, zgt), (ug - 0.10, zgt - 0.15), (ug + 0.10, zgt - 0.15), (ug + 0.10, zgt), (ug + 0.098, zgt), (ug + 0.098, zgt - 0.148), (ug - 0.098, zgt - 0.148), (ug - 0.098, zgt)]
+    gut.prism([f(a, v0, b) for a, b in prof], [f(a, v1, b) for a, b in prof])
+    for ve in (v0, v1):
+        q = [(ug - 0.10, ve - 0.002), (ug + 0.10, ve - 0.002), (ug + 0.10, ve + 0.002), (ug - 0.10, ve + 0.002)]
+        gut.hexa([f(a, b, zgt - 0.15) for a, b in q] + [f(a, b, zgt) for a, b in q])
+    gut.obj('Gutter_' + nm, MAT['galv'], C['05_DRAINAGE_RAIN'])
+    if not HIGH_AT_COL[rr['row']]:
+        for vc in rr['vcols']: cyl('Outlet_' + nm + f'_{vc:.1f}', f(ug, vc, zgt - 0.15), f(-0.05, vc, zt + 0.05), 0.05, MAT['galv'], C['05_DRAINAGE_RAIN'], 16)
+    # ACP fascia along the aisle edge (hides tip, carries stall numbers & indicators)
+    uf = LC + (0.22 if HIGH_AT_COL[rr['row']] else 0.02); zf1 = z(LC) + PUR_H + MOD_T + 0.02; zf0 = z(LC) - hv - (0.16 if HIGH_AT_COL[rr['row']] else 0.05)
+    q = [(uf, v0 - 0.05), (uf + 0.03, v0 - 0.05), (uf + 0.03, v1 + 0.05), (uf, v1 + 0.05)]
+    fas.hexa([f(a, b, zf0) for a, b in q] + [f(a, b, zf1) for a, b in q]); fas.obj('Fascia_ACP_' + nm, MAT['fascia'], C['03_STRUCTURE_STEEL'], bevel=0.004)
+    col_ids[nm + '_fascia'] = (uf, zf0, zf1)
+
+# per-stall: LED luminaire, occupancy sensor + indicator, number on fascia
+ledh = MB(); ledd = MB(); sh = MB()
+for st in DATA['stalls']:
+    rr, v0, v1 = stall_row(st); f = frame(rr); z, hv = tos(rr); vm = (v0 + v1) / 2
+    for uu in (1.6, 3.6):
+        zl = z(uu) - 0.02
+        q = [(uu - 0.045, vm - 0.6), (uu + 0.045, vm - 0.6), (uu + 0.045, vm + 0.6), (uu - 0.045, vm + 0.6)]
+        ledh.hexa([f(a, b, zl - 0.05) for a, b in q] + [f(a, b, zl) for a, b in q])
+        q2 = [(uu - 0.035, vm - 0.58), (uu + 0.035, vm - 0.58), (uu + 0.035, vm + 0.58), (uu - 0.035, vm + 0.58)]
+        ledd.face([f(a, b, zl - 0.052) for a, b in q2][::-1])
+    uf, zf0, zf1 = col_ids[f"{rr['row']}{rr['seg']}_fascia"]
+    us_ = uf - 0.10; zs = zf0 + 0.02
+    q = [(us_ - 0.06, vm - 0.06), (us_ + 0.06, vm - 0.06), (us_ + 0.06, vm + 0.06), (us_ - 0.06, vm + 0.06)]
+    sh.hexa([f(a, b, zs - 0.07) for a, b in q] + [f(a, b, zs) for a, b in q])
+    s_ = bpy.data.meshes.new('dome'); bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=8, radius=0.045); bm.to_mesh(s_); bm.free()
+    o = bpy.data.objects.new('Indicator_' + st['id'], s_); s_.materials.append(MAT['ind_b'] if st['ev'] else MAT['ind_g'])
+    C['06_ELECTRICAL_SMART'].objects.link(o); o.parent = ROOT; o.location = f(us_, vm, zs - 0.08)
+    ux, uy = UDIR[rr['row']]; ro = math.atan2(uy, ux) + math.pi / 2
+    text('FasciaNo_' + st['id'], st['id'], f(uf + 0.035, vm, (zf0 + zf1) / 2), (math.pi / 2, 0, ro), 0.14, MAT['sign_white'], C['02_MARKINGS_SIGNAGE'])
+ledh.obj('LED_luminaire_housings', MAT['alu'], C['06_ELECTRICAL_SMART'], bevel=0.004)
+ledd.obj('LED_luminaire_diffusers', MAT['led'], C['06_ELECTRICAL_SMART'])
+sh.obj('Occupancy_sensor_housings', MAT['darkmetal'], C['06_ELECTRICAL_SMART'], bevel=0.008)
+
+# EV chargers (AC 22 kW wallbox) on columns S1, S2, E1
+for cid in DATA['ev_cols']:
+    rr, vc = col_ids[cid]; f = frame(rr)
+    for side in ((-1, 1) if cid != 'S1' else (1,)):
+        vv = vc + side * 0.30; u0_ = COL_R + 0.02
+        g = MB()
+        a = f(u0_, vv - 0.17, 0); b = f(u0_ + 0.17, vv + 0.17, 0)
+        g.box(min(a[0], b[0]), min(a[1], b[1]), 0.95, max(a[0], b[0]), max(a[1], b[1]), 1.55)
+        g.obj(f'EV_wallbox_{cid}_{side}', MAT['steel'], C['06_ELECTRICAL_SMART'], bevel=0.03)
+        a = f(u0_ + 0.171, vv - 0.11, 0); b = f(u0_ + 0.176, vv + 0.11, 0)
+        g = MB(); g.box(min(a[0], b[0]), min(a[1], b[1]), 1.22, max(a[0], b[0]), max(a[1], b[1]), 1.46); g.obj(f'EV_screen_{cid}_{side}', MAT['glass_dark'], C['06_ELECTRICAL_SMART'], bevel=0.005)
+        a = f(u0_ + 0.171, vv - 0.10, 0); b = f(u0_ + 0.177, vv + 0.10, 0)
+        g = MB(); g.box(min(a[0], b[0]), min(a[1], b[1]), 1.06, max(a[0], b[0]), max(a[1], b[1]), 1.08); g.obj(f'EV_status_{cid}_{side}', MAT['ind_g'], C['06_ELECTRICAL_SMART'])
+        cyl(f'EV_holster_{cid}_{side}', f(u0_ + 0.17, vv, 1.02), f(u0_ + 0.25, vv, 1.02), 0.03, MAT['darkmetal'], C['06_ELECTRICAL_SMART'], 12)
+        for k in range(3):
+            cyl(f'EV_cable_{cid}_{side}_{k}', f(u0_ + 0.20 + 0.015 * k, vv - 0.13, 0.70 + 0.04 * k), f(u0_ + 0.20 + 0.015 * k, vv + 0.13, 0.70 + 0.04 * k), 0.011, MAT['rubber'], C['06_ELECTRICAL_SMART'], 8)
+
+# =============================================================================
+#  07 ACCESS CONTROL
+# =============================================================================
+def barrier(nm, x_post, x_end, y, face):
+    g = MB(); g.box(x_post - 0.17, y - 0.15, 0.0, x_post + 0.17, y + 0.15, 1.02); g.obj(nm + '_cabinet', MAT['darkmetal'], C['07_ACCESS_CONTROL'], bevel=0.03)
+    g = MB(); g.box(x_post - 0.17, y - 0.151, 0.85, x_post + 0.17, y + 0.151, 0.88); g.obj(nm + '_LED_band', MAT['ind_r'], C['07_ACCESS_CONTROL'])
+    cyl(nm + '_boom', (x_post + 0.1, y, 0.95), (x_end, y, 0.95), 0.045, MAT['boom'], C['07_ACCESS_CONTROL'], 16)
+    cyl(nm + '_rest_post', (x_end - 0.05, y, 0.0), (x_end - 0.05, y, 0.88), 0.04, MAT['darkmetal'], C['07_ACCESS_CONTROL'], 12)
+    # LPR camera on gooseneck pole
+    cyl(nm + '_LPR_pole', (x_post, y + face * 0.9, 0.0), (x_post, y + face * 0.9, 1.6), 0.045, MAT['darkmetal'], C['07_ACCESS_CONTROL'], 12)
+    g = MB(); g.box(x_post - 0.06, y + face * 0.9 - 0.06, 1.55, x_post + 0.06, y + face * 0.9 + 0.12 * face + 0.06, 1.68); g.obj(nm + '_LPR_camera', MAT['steel'], C['07_ACCESS_CONTROL'], bevel=0.01)
+    # intercom / card reader pedestal
+    g = MB(); g.box(x_post - 0.11, y + face * 1.6 - 0.09, 0.0, x_post + 0.11, y + face * 1.6 + 0.09, 1.25); g.obj(nm + '_intercom', MAT['steel'], C['07_ACCESS_CONTROL'], bevel=0.02)
+gy = DATA['gate_y']
+barrier('Entry_barrier', 5.35, 10.85, gy, +1)
+g = MB(); g.box(0.25, gy - 0.30, 0.0, 5.05, gy + 0.30, 0.55); g.obj('Entry_island_planter', MAT['concrete'], C['07_ACCESS_CONTROL'], bevel=0.03)
+blob('Entry_island_shrubs', (2.6, gy, 0.75), 0.6, (3.6, 0.45, 0.6), MAT['shrub'], C['08_LANDSCAPE'], 3, 0.25, 4)
+barrier('Exit_barrier', 6.80, 10.45, -40.0, -1)
+for bx, by in ((5.35, gy + 0.55), (5.35, gy - 0.55), (6.8, -39.4), (6.8, -40.6)):
+    cyl(f'Bollard_{bx}_{by}', (bx, by, 0), (bx, by, 1.0), 0.084, MAT['paint_y'], C['07_ACCESS_CONTROL'], 20)
+# free-spaces VMS sign on two posts, facing incoming traffic (north)
+for px in (0.9, 3.3): cyl(f'VMS_post_{px}', (px, gy + 2.6, 0), (px, gy + 2.6, 3.4), 0.05, MAT['darkmetal'], C['07_ACCESS_CONTROL'], 12)
+g = MB(); g.box(0.6, gy + 2.52, 2.2, 3.6, gy + 2.68, 3.45); g.obj('VMS_housing', MAT['darkmetal'], C['07_ACCESS_CONTROL'], bevel=0.02)
+g = MB(); g.box(0.75, gy + 2.681, 2.32, 3.45, gy + 2.69, 3.33); g.obj('VMS_panel', MAT['glass_dark'], C['07_ACCESS_CONTROL'])
+text('VMS_text_P', 'P', (1.05, gy + 2.70, 2.83), (math.pi / 2, 0, math.pi), 0.75, MAT['sign_blue'], C['07_ACCESS_CONTROL'], 0.005)
+text('VMS_text_free', 'FREE  23', (2.35, gy + 2.70, 2.95), (math.pi / 2, 0, math.pi), 0.32, MAT['screen'], C['07_ACCESS_CONTROL'])
+text('VMS_text_staff', 'STAFF ONLY', (2.35, gy + 2.70, 2.55), (math.pi / 2, 0, math.pi), 0.18, MAT['sign_white'], C['07_ACCESS_CONTROL'])
+# reverse-parking sign
+cyl('Sign_reverse_post', (10.9, gy - 3.0, 0), (10.9, gy - 3.0, 2.4), 0.03, MAT['galv'], C['07_ACCESS_CONTROL'], 10)
+g = MB(); g.box(10.55, gy - 3.03, 1.75, 11.25, gy - 3.0, 2.35); g.obj('Sign_reverse_panel', MAT['sign_blue'], C['07_ACCESS_CONTROL'], bevel=0.01)
+text('Sign_reverse_text', 'REVERSE\nPARKING', (10.9, gy - 3.035, 2.05), (math.pi / 2, 0, 0), 0.09, MAT['sign_white'], C['07_ACCESS_CONTROL'])
+
+# =============================================================================
+#  BESS container, rain tank access, CCTV
+# =============================================================================
+x0, y0, x1, y1 = DATA['container']
+g = MB(); g.box(x0, y0, 0.02, x1, y1, 2.61); g.obj('BESS_container_20ft', MAT['container'], C['06_ELECTRICAL_SMART'], bevel=0.02)
+g = MB(); g.box(x0 - 0.2, y1 + 0.05, 0.02, x1 + 0.2, y1 + 0.25, 2.9); g.obj('BESS_EI120_blockwall', MAT['block'], C['06_ELECTRICAL_SMART'])
+g = MB(); g.box(x0 + 0.8, y0 - 0.45, 0.4, x0 + 1.7, y0 - 0.01, 1.3); g.obj('BESS_HVAC_unit', MAT['steel'], C['06_ELECTRICAL_SMART'], bevel=0.02)
+g = MB(); g.box(x1 + 0.002, y0 + 0.15, 0.1, x1 + 0.02, y1 - 0.15, 2.45); g.obj('BESS_doors', MAT['container'], C['06_ELECTRICAL_SMART'])
+text('BESS_sign', 'BESS  -  DANGER  HIGH VOLTAGE', ((x0 + x1) / 2, y0 - 0.012, 2.0), (math.pi / 2, 0, 0), 0.16, MAT['sign_blue'], C['06_ELECTRICAL_SMART'])
+for bx in (x0 - 0.5, (x0 + x1) / 2, x1 + 0.5): cyl(f'BESS_bollard_{bx:.1f}', (bx, y0 - 0.55, 0), (bx, y0 - 0.55, 1.0), 0.084, MAT['paint_y'], C['06_ELECTRICAL_SMART'], 20)
+tx0, ty0, tx1, ty1 = DATA['tank']
+for k, tx in enumerate((tx0 + 1.2, tx1 - 1.2)):
+    cyl(f'Tank_manhole_{k}', (tx, (ty0 + ty1) / 2, 0.0), (tx, (ty0 + ty1) / 2, 0.065), 0.34, MAT['iron'], C['05_DRAINAGE_RAIN'], 32)
+g = MB(); g.box(tx0, ty0, -2.3, tx1, ty1, -0.3); g.obj('Rain_tank_30m3', MAT['concrete'], C['below'])
+for cid in ('N1', 'N15', 'W1', 'S5', 'A1'):
+    if cid in col_ids:
+        rr, vc = col_ids[cid]; f = frame(rr); zz = COL_TOP[rr['row']] - 0.25
+        blob('CCTV_' + cid, f(COL_R + 0.12, vc, zz), 0.07, (1, 1, 0.8), MAT['darkmetal'], C['06_ELECTRICAL_SMART'], 2, 0.0)
+
+# =============================================================================
+#  08 LANDSCAPE: olive-type trees + xeric shrubs
+# =============================================================================
+for i, (x, y, s) in enumerate(DATA['trees']):
+    if y > gy - 1.0 and x < 11.5: continue
+    h = 2.2 * s
+    cyl(f'Tree_{i}_trunk', (x, y, 0.05), (x + 0.15 * s, y - 0.1 * s, h), 0.13 * s, MAT['bark'], C['08_LANDSCAPE'], 10)
+    for k, (dx, dy) in enumerate(((0.6, 0.3), (-0.5, 0.4), (0.1, -0.6))):
+        cyl(f'Tree_{i}_branch{k}', (x + 0.15 * s, y - 0.1 * s, h * 0.85), (x + dx * s, y + dy * s, h * 1.25), 0.06 * s, MAT['bark'], C['08_LANDSCAPE'], 8)
+        blob(f'Tree_{i}_crown{k}', (x + dx * s * 1.2, y + dy * s * 1.2, h * 1.45), 1.0 * s, (1.0, 1.0, 0.72), MAT['leaf'], C['08_LANDSCAPE'], 3, 0.22, i * 3 + k)
+    for k in range(4):
+        a = random.uniform(0, 6.28); r = random.uniform(1.2, 2.2)
+        blob(f'Shrub_{i}_{k}', (x + r * math.cos(a), y + r * math.sin(a), 0.25), 0.35 * s, (1, 1, 0.7), MAT['shrub'], C['08_LANDSCAPE'], 2, 0.3, i * 7 + k)
+
+# =============================================================================
+#  09 CONTEXT (APPROXIMATE – replace with surveyed buildings) + campus roads
+# =============================================================================
+if ADD_CONTEXT:
+    g = MB(); g.box(11.35, -19.95, 0, 90.0, 22.0, 7.2); g.box(11.2, -20.1, 7.2, 90.15, 22.15, 7.75); g.obj('CTX_big_building_APPROX', MAT['plaster'], C['09_CONTEXT_approximate'], bevel=0.02)
+    g = MB(); g.box(12.5, -44.0, 0, 33.0, -33.0, 4.2); g.obj('CTX_small_building_APPROX', MAT['plaster'], C['09_CONTEXT_approximate'], bevel=0.02)
+    g = MB(); g.box(-24.0, -52.0, 0, 4.5, -31.0, 4.8); g.obj('CTX_continuing_education_APPROX', MAT['plaster'], C['09_CONTEXT_approximate'], bevel=0.02)
+    g = MB(); g.box(-60, 0.0, -0.25, 11.06, 7.5, -0.005); g.box(0.0, 0.0, -0.25, 11.06, 0.5, -0.005); g.obj('CTX_north_campus_road_APPROX', MAT['asphalt_road'], C['09_CONTEXT_approximate'])
+    g = MB(); g.poly([(6.89, -48.03), (10.94, -47.54), (11.6, -62.0), (7.4, -62.0)], -0.25, -0.005); g.box(-40, -68, -0.25, 11.6, -62.0, -0.005)
+    g.obj('CTX_south_loop_road_APPROX', MAT['asphalt_road'], C['09_CONTEXT_approximate'])
+
+# =============================================================================
+#  CAMERAS, SUN, SKY, RENDER
+# =============================================================================
+def tgt(nm, p):
+    e = bpy.data.objects.new(nm, None); C['cam'].objects.link(e); e.parent = ROOT; e.location = p; return e
+def cam(nm, p, t, lens):
+    cd = bpy.data.cameras.new(nm); cd.lens = lens; cd.clip_start = 0.05; cd.clip_end = 2000
+    o = bpy.data.objects.new(nm, cd); C['cam'].objects.link(o); o.parent = ROOT; o.location = p
+    c = o.constraints.new('TRACK_TO'); c.target = t; c.track_axis = 'TRACK_NEGATIVE_Z'; c.up_axis = 'UP_Y'; return o
+c1 = cam('CAM_01_aerial', (28, -98, 44), tgt('T1', (50, -31, 0)), 34)
+cam('CAM_02_main_aisle', (13.8, -28.9, 1.65), tgt('T2', (80, -27.6, 2.4)), 24)
+cam('CAM_03_spur_under_canopy', (43.1, -52.5, 1.65), tgt('T3', (43.0, -24.0, 3.2)), 20)
+cam('CAM_04_entry_gate', (7.6, 12.5, 1.7), tgt('T4', (6.5, -16.0, 1.6)), 30)
+cam('CAM_05_EV_charging', (49.0, -27.6, 1.5), tgt('T5', (54.0, -35.8, 1.2)), 30)
+cam('CAM_06_structure_detail', (26.0, -27.0, 1.4), tgt('T6', (21.4, -21.2, 3.6)), 22)
+cam('CAM_07_aerial_low_SE', (104, -66, 14), tgt('T7', (55, -30, 2)), 30)
+sc.camera = c1
+# sun (Mosul 36.4N, 21 March ~10:30): azimuth 135 deg, elevation 47 deg ; night: low moon-ish fill
+az, el = math.radians(135), math.radians(47 if not NIGHT else 25)
+ld = bpy.data.lights.new('SUN', 'SUN'); ld.energy = 0.08 if NIGHT else 3.3; ld.angle = math.radians(0.55)
+ld.color = (0.6, 0.7, 1.0) if NIGHT else (1.0, 0.96, 0.9)
+sun = bpy.data.objects.new('SUN_Mosul', ld); C['cam'].objects.link(sun)
+to_sun = Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)))
+sun.rotation_mode = 'QUATERNION'; sun.rotation_quaternion = (-to_sun).to_track_quat('-Z', 'Y')
+w = sc.world or bpy.data.worlds.new('World'); sc.world = w
+try: w.use_nodes = True
+except Exception: pass
+nt = w.node_tree; nt.nodes.clear()
+sky = nt.nodes.new('ShaderNodeTexSky'); bgn = nt.nodes.new('ShaderNodeBackground'); out = nt.nodes.new('ShaderNodeOutputWorld')
+for t in ('MULTIPLE_SCATTERING', 'NISHITA', 'HOSEK_WILKIE'):
+    try: sky.sky_type = t; break
+    except Exception: pass
+try:
+    sky.sun_disc = False; sky.sun_elevation = el; sky.sun_rotation = math.atan2(to_sun.x, to_sun.y) if False else (math.pi / 2 - math.atan2(to_sun.y, to_sun.x))
+    sky.altitude = 230.0; sky.air_density = 1.0; sky.aerosol_density = 2.2
+except Exception: pass
+nt.links.new(sky.outputs[0], bgn.inputs[0]); nt.links.new(bgn.outputs[0], out.inputs[0])
+bgn.inputs[1].default_value = 0.004 if NIGHT else 0.17
+try: sc.render.engine = 'CYCLES'; sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = True
+except Exception: pass
+sc.render.resolution_x = 1920; sc.render.resolution_y = 1080
+for vt, lk in (('AgX', 'AgX - Medium High Contrast'), ('AgX', 'Medium High Contrast'), ('Filmic', 'Medium High Contrast')):
+    try: sc.view_settings.view_transform = vt; sc.view_settings.look = lk; break
+    except Exception: continue
+sc.view_settings.exposure = 2.5 if NIGHT else -0.15
+print('SUSTAINABLE GARAGE (pro) built:', len(DATA['stalls']), 'stalls,', len(DATA['cols']), 'columns,',
+      sum(o.get('modules', 0) for o in bpy.data.objects), 'PV modules')
