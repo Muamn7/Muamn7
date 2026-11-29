@@ -589,7 +589,10 @@ def fit_camera(cam, pts, res, pad=1.12):
     ys = [p.dot(up) for p in pts]
     zs = [p.dot(back) for p in pts]
     w, h = (max(xs) - min(xs)) * pad, (max(ys) - min(ys)) * pad
-    cam.data.ortho_scale = max(w, h * res[0] / res[1])
+    if res[0] >= res[1]:
+        cam.data.ortho_scale = max(w, h * res[0] / res[1])
+    else:
+        cam.data.ortho_scale = max(h, w * res[1] / res[0])
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     cam.location = right * cx + up * cy + back * (max(zs) + 800)
 
@@ -684,11 +687,10 @@ def make_instructions(out_dir):
     show(house)
     res = (1400, 1900)
     fit_camera(cam, bbox_points([p["obj"] for p in house]), res, 1.06)
-    labels, done = [], set()
-    for p in house:
-        if p["group"] not in done:
-            done.add(p["group"])
-            labels.append((str(p["group"]), centre(p["obj"]), LABEL_COLORS[p["group"]]))
+    rep = {1: "B1", 2: "G0", 3: "C07", 4: "W01", 5: "L06", 6: "S1", 7: "ST", 8: "C17",
+           9: "W12", 10: "S2", 11: "P1", 12: "F1"}
+    by_code = {p["code"]: p for p in house}
+    labels = [(str(g), centre(by_code[c]["obj"]), LABEL_COLORS[g]) for g, c in rep.items()]
     legend = [f"{g}. {GROUPS[g]}" for g in sorted(GROUPS) if g != 13]
     render_png(os.path.join(inst, "00_exploded_view.png"), res, cam, labels, (),
                "Exploded view - parts", legend)
