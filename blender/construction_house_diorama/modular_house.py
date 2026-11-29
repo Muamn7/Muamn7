@@ -734,27 +734,29 @@ def make_instructions(out_dir):
         render_png(os.path.join(inst, f"{i:02d}_step.png"), res, cam, labels, arrows, title)
         print(f"[kit] rendered step {i}")
 
-    # 3) joint detail: corner column + wall panel + socket
+    # 3) joint detail: corner column C01 + front wall W01 + socket in G0
     reset()
     col = next(p for p in allp if p["code"] == "C01")
-    wall = next(p for p in allp if p["code"] == "W07")      # left wall, slides into C01
+    wall = next(p for p in allp if p["code"] == "W01")      # front-left wall, slides into C01
     g0 = next(p for p in allp if p["code"] == "G0")
-    col["obj"].location = col["home"] + Vector((0, 0, 30))
-    wall["obj"].location = wall["home"] + Vector((0, 0, 95))
+    up_c, up_w = 30.0, 55.0
+    col["obj"].location = col["home"] + Vector((0, 0, up_c))
+    wall["obj"].location = wall["home"] + Vector((0, 0, up_w))
     bpy.context.view_layer.update()
     show([col, wall, g0])
     cx, cy = XL, YF
-    pts = [Vector((cx + dx, cy + dy, z)) for dx in (-25, 45) for dy in (-25, 55) for z in (Z_G0, 120)]
+    pts = [Vector((x, y, z)) for x in (cx - 18, cx + 62) for y in (cy - 14, cy + 20) for z in (Z_G0, 112)]
     res = (1400, 1200)
     fit_camera(cam, pts, res, 1.0)
-    labels = [("C01  column", centre(col["obj"]) + Vector((0, 0, -60)), LABEL_COLORS[3]),
-              ("peg 8x8", Vector((cx, cy, Z_GF + 30 - 2)), LABEL_COLORS[3]),
-              ("socket", Vector((cx, cy, Z_GF)), LABEL_COLORS[2]),
-              ("W07 tongue", Vector((cx, cy + 6 + 0.2, Z_GF + 95 + 20)), LABEL_COLORS[4]),
-              ("slot", Vector((cx, cy + 6, Z_GF + 30 + 110)), LABEL_COLORS[3])]
+    labels = [("C01 column", Vector((cx, cy - 6, Z_GF + up_c + 60)), LABEL_COLORS[3]),
+              ("peg 8x8", Vector((cx, cy - 4, Z_GF + up_c - 1.5)), LABEL_COLORS[3]),
+              ("socket", Vector((cx, cy, Z_GF - 1)), LABEL_COLORS[2]),
+              ("slot", Vector((cx + 6, cy, Z_GF + up_c + 40)), LABEL_COLORS[3]),
+              ("W01 tongue", Vector((cx + 6 + 0.2 - 1, cy - 2, Z_GF + up_w + 25)), LABEL_COLORS[4]),
+              ("W01 wall", Vector((cx + 30, cy - 4, Z_GF + up_w + 40)), LABEL_COLORS[4])]
     render_png(os.path.join(inst, "10_joint_detail.png"), res, cam, labels,
-               [(centre(wall["obj"]), centre(wall["obj"]) - Vector((0, 0, 95))),
-                (centre(col["obj"]), centre(col["obj"]) - Vector((0, 0, 30)))],
+               [(Vector((cx + 40, cy - 5, Z_GF + up_w + 20)), Vector((cx + 40, cy - 5, Z_GF + 20))),
+                (Vector((cx - 9, cy - 6, Z_GF + up_c + 10)), Vector((cx - 9, cy - 6, Z_GF + 10)))],
                "Joint detail: peg + socket, tongue + slot")
     print("[kit] rendered joint detail")
 
