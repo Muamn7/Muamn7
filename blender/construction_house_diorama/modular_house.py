@@ -421,7 +421,9 @@ def build_base(coll):
                 else:
                     cut.append((-4, 4, hy - 2.7, hy + 2.7, -BASE_T / 2 - 2.7, -BASE_T / 2 + 2.7))
         ob = finalize(mb.build(f"B{i + 1}_Base", coll), cut)
-        register(ob, f"B{i + 1}", "Base tile", 1, explode=(0, 0, -60), step_offset=(0, 0, -40))
+        sx, sy = (1 if a >= 0 else -1), (1 if c >= 0 else -1)
+        register(ob, f"B{i + 1}", "Base tile", 1, explode=(sx * 30, sy * 30, -60),
+                 step_offset=(sx * 40, sy * 40, 0))
 
 
 def build_props(coll):
@@ -671,12 +673,14 @@ def make_instructions(out_dir):
     def reset():
         for p in allp:
             p["obj"].location = p["home"]
+        bpy.context.view_layer.update()
 
     # 1) exploded overview (numbered groups, like a parts diagram)
     house = [p for p in allp if p["group"] != 13]
     reset()
     for p in house:
         p["obj"].location = p["home"] + p["explode"]
+    bpy.context.view_layer.update()
     show(house)
     res = (1400, 1900)
     fit_camera(cam, bbox_points([p["obj"] for p in house]), res, 1.06)
@@ -716,6 +720,7 @@ def make_instructions(out_dir):
         reset()
         for p in new:
             p["obj"].location = p["home"] + p["step_offset"]
+        bpy.context.view_layer.update()
         show(new + old)
         pts = bbox_points([p["obj"] for p in new + old])
         for p in new:
@@ -734,6 +739,7 @@ def make_instructions(out_dir):
     g0 = next(p for p in allp if p["code"] == "G0")
     col["obj"].location = col["home"] + Vector((0, 0, 30))
     wall["obj"].location = wall["home"] + Vector((0, 0, 95))
+    bpy.context.view_layer.update()
     show([col, wall, g0])
     cx, cy = XL, YF
     pts = [Vector((cx + dx, cy + dy, z)) for dx in (-25, 45) for dy in (-25, 55) for z in (Z_G0, 120)]
