@@ -200,8 +200,9 @@ def mesh_model(obj_id, verts, faces):
     return "".join(out)
 
 
-def write_3mf(objects, path):
-    n_plates = len(PLATES)
+def write_3mf(objects, path, plate_names=None):
+    plate_names = plate_names or [p[0] for p in PLATES]
+    n_plates = len(plate_names)
     main_res, build, rels, settings_obj, assemble = [], [], [], [], []
     plates = {i: [] for i in range(n_plates)}
     files = {}
@@ -251,7 +252,7 @@ def write_3mf(objects, path):
         plate_xml.append(
             f'  <plate>\n'
             f'    <metadata key="plater_id" value="{i + 1}"/>\n'
-            f'    <metadata key="plater_name" value="{escape(PLATES[i][0])}"/>\n'
+            f'    <metadata key="plater_name" value="{escape(plate_names[i])}"/>\n'
             f'    <metadata key="locked" value="false"/>\n{inst}  </plate>\n')
 
     files["3D/3dmodel.model"] = (
