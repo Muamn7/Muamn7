@@ -1,0 +1,23 @@
+ 1  step 1  Base - left half
+ 2  step 1  Base - right half
+ 3  step 1  Base dowel pins (2)
+ 4  step 1  Plaque
+ 5  step 2  Short posts (2)
+ 6  step 2  Gold base rings + post caps
+ 7  step 2  Rods - lower parts (2)
+ 8  step 2  Rod couplers (2)
+ 9  step 3  Macrophage - left half
+10  step 3  Macrophage - right half
+11  step 3  Macrophage dowel pins (2)
+12  step 4  MHC class II
+13  step 4  Antigenic peptide
+14  step 4  B7 (CD80/CD86)
+15  step 5  Helper T cell
+16  step 5  TCR
+17  step 5  CD4
+18  step 5  CD28
+19  step 5  Rods - upper parts (2)
+20  step 5  Gold entry sleeves (2)
+21  step 6  Labels (7)
+22  step 6  Label clips (5)
+23  step 6  Leader wires (7)
