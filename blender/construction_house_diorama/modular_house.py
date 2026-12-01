@@ -427,14 +427,16 @@ def build_base(coll):
 
 
 def build_props(coll):
-    for fn, code, sup in ((ch.build_wheelbarrow, "X1", True), (ch.build_cement_pallet, "X2", False),
-                          (ch.build_mortar_board, "X3", False), (ch.build_shovel, "X4", True),
-                          (ch.build_bucket, "X5", True), (ch.build_loose_bricks, "X6", False),
-                          (ch.build_sand_pile, "X7", False)):
+    import props_hd                        # high-poly props (X1–X7)
+    for fn, code, sup in props_hd.BUILDERS:
+        t = time.time()
         ob = fn(coll)
         ob.name = f"{code}_{ob.name}"
         finalize(ob)
         register(ob, code, ob.name.split("_", 1)[1], 13, explode=(0, -40, -60), support=sup)
+        if code in props_hd.SMOOTH:
+            props_hd.smooth(ob)
+        print(f"[kit] {ob.name}: {len(ob.data.polygons)} faces, {time.time() - t:.1f}s")
 
 
 # ---------------------------------------------------------------------------
@@ -760,7 +762,39 @@ def make_instructions(out_dir):
                "Joint detail: peg + socket, tongue + slot")
     print("[kit] rendered joint detail")
 
-    # 4) final assembled view
+    # 4) close-ups of the high-poly props
+    from PIL import Image
+    cam.data.type, cam.data.lens = 'PERSP', 85
+    tiles = []
+    shots = [("X1", (1, -1.3, 0.8)), ("X2", (1, -1.2, 0.9)), ("X3", (0.8, -1.2, 1.0)), ("X5", (0.9, -1.2, 0.7)),
+             ("X4", (1, -1.4, 0.5)), ("X6", (0.4, -1.2, 0.9)), ("X7", (0.8, -1.2, 0.8))]
+    by_code = {p["code"]: p for p in allp}
+    for code, d in shots:
+        reset()
+        show([by_code[code]] + [p for p in allp if p["group"] == 1])
+        ob = by_code[code]["obj"]
+        pts = bbox_points([ob])
+        if code == "X6":                              # just the brick stack
+            pts = [Vector((x, y, z)) for x in (146, 174) for y in (-134, -106) for z in (0, 20)]
+        if code == "X4":
+            pts = [Vector((x, y, z)) for x in (44, 66) for y in (-66, -50) for z in (0, 78)]
+        c = sum(pts, Vector()) / len(pts)
+        size = max((p - c).length for p in pts)
+        dv = Vector(d).normalized()
+        cam.location = c + dv * size * 4.4
+        cam.rotation_euler = (-dv).to_track_quat('-Z', 'Y').to_euler()
+        path = os.path.join(inst, f"_cu_{code}.png")
+        render_png(path, (800, 600), cam, (), (), code)
+        tiles.append(path)
+    sheet = Image.new("RGB", (1600, 2400), (230, 230, 228))
+    for i, pth in enumerate(tiles):
+        sheet.paste(Image.open(pth).convert("RGB"), ((i % 2) * 800, (i // 2) * 600))
+        os.remove(pth)
+    sheet.save(os.path.join(inst, "12_props_closeups.png"))
+    cam.data.type = 'ORTHO'
+    print("[kit] rendered props close-ups")
+
+    # 5) final assembled view
     reset()
     show(allp)
     res = (1600, 1200)
@@ -774,6 +808,7 @@ def make_instructions(out_dir):
 # ---------------------------------------------------------------------------
 def main(out_dir=None, render=True):
     t0 = time.time()
+    import props_hd  # noqa: F401  (registers the extra Paint material)
     ch.reset_scene()
     ch.make_materials()
     PARTS.clear()
