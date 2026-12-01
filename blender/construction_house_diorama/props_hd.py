@@ -519,6 +519,7 @@ def build_bucket(coll):
 # X6 bricks (rounded, slightly irregular, chipped)
 # ---------------------------------------------------------------------------
 BL, BW, BH = 17.0, 8.0, 5.0
+BRICK_E, BRICK_NU, BRICK_NV = 0.08, 24, 56   # edge sharpness (lower = sharper)
 
 
 def brick(mb, x, y, z, rz, seed, half=False):
@@ -531,7 +532,7 @@ def brick(mb, x, y, z, rz, seed, half=False):
     def deform(p):
         q = Vector(p)
         if q.length > 1e-6:
-            q += q.normalized() * 0.07 * fbm(q * 1.3, 4, seed)
+            q += q.normalized() * 0.09 * fbm(q * 1.3, 4, seed)
         over = q.dot(n) - d                              # flat chipped corner
         if over > 0:
             q -= n * over
@@ -541,7 +542,17 @@ def brick(mb, x, y, z, rz, seed, half=False):
         return q
 
     m = (Matrix.Translation((x, y, z + BH / 2)) @ Matrix.Rotation(math.radians(rz), 4, 'Z'))
-    superellipsoid(mb, a, BW / 2, BH / 2, 0.07, 0.07, M_BRICK, 40, 104, deform, m)
+    # convex hull of the deformed samples: sharp edges, slightly irregular faces, never self-intersects
+    pts = []
+    for i in range(1, BRICK_NU):
+        u = -math.pi / 2 + math.pi * i / BRICK_NU
+        for j in range(BRICK_NV):
+            v = -math.pi + 2 * math.pi * j / BRICK_NV
+            pts.append(tuple(deform(Vector((a * spow(math.cos(u), BRICK_E) * spow(math.cos(v), BRICK_E),
+                                             BW / 2 * spow(math.cos(u), BRICK_E) * spow(math.sin(v), BRICK_E),
+                                             BH / 2 * spow(math.sin(u), BRICK_E))))))
+    pts += [tuple(deform(Vector((0, 0, -BH / 2)))), tuple(deform(Vector((0, 0, BH / 2))))]
+    mb.hull(pts, M_BRICK, m)
 
 
 def build_loose_bricks(coll):
@@ -583,9 +594,12 @@ BUILDERS = [(build_wheelbarrow, "X1", True), (build_cement_pallet, "X2", False),
             (build_sand_pile, "X7", False)]
 
 
-SMOOTH = {"X2", "X3", "X5", "X6", "X7"}      # organic props: smooth shading for renders
+SMOOTH = {"X1", "X2", "X3", "X4", "X5", "X6", "X7"}
+SOFT_MATS = {M_MORTAR, M_SAND, M_BAG, M_RUBBER}     # smooth-shaded materials (renders only)
 
 
 def smooth(ob):
-    ob.data.polygons.foreach_set("use_smooth", [True] * len(ob.data.polygons))
+    mats = [0] * len(ob.data.polygons)
+    ob.data.polygons.foreach_get("material_index", mats)
+    ob.data.polygons.foreach_set("use_smooth", [m in SOFT_MATS for m in mats])
     ob.data.update()
