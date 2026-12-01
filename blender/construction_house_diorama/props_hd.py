@@ -215,39 +215,50 @@ def place(ob, x, y, rz=0.0, rx=0.0):
 # ---------------------------------------------------------------------------
 # X1 wheelbarrow  (length ≈ 98, width 42, rim height 41, wheel Ø 25)
 # ---------------------------------------------------------------------------
-def build_wheelbarrow(coll):
-    mb = MB()
-    R = 12.6
-    to_wheel = Matrix.Translation((0, 0, R)) @ Matrix.Rotation(math.radians(90), 4, 'X')
+WB_R = 12.6                       # wheel radius / axle height
+AXLE_R, AXLE_HOLE_FORK, AXLE_HOLE_HUB = 0.98, 1.06, 1.14   # Ø1.96 pin, Ø2.12 / Ø2.28 holes
+TRAY_GROOVE = 0.15                # clearance of the frame grooves under the tray
 
-    # tyre (elliptic torus) + chevron tread blocks
+
+def _to_wheel():
+    return Matrix.Translation((0, 0, WB_R)) @ Matrix.Rotation(math.radians(90), 4, 'X')
+
+
+def wb_wheel(mb):
+    """tyre with chevron tread + dished rim and hub (no axle)"""
+    tw = _to_wheel()
     prof = [(9.4 + 2.6 * math.cos(a), 3.2 * math.sin(a)) for a in
             (2 * math.pi * k / 28 for k in range(28))]
-    ch_lathe(mb, prof, M_RUBBER, 72, to_wheel)
+    mb.lathe(prof, M_RUBBER, 72, tw)
     for i in range(30):
         phi = 2 * math.pi * i / 30
         for side in (-1, 1):
             ys = side * (1.55 if i % 2 == 0 else 1.25)
-            m = (Matrix.Translation((0, 0, R)) @ Matrix.Rotation(phi, 4, 'Y')
+            m = (Matrix.Translation((0, 0, WB_R)) @ Matrix.Rotation(phi, 4, 'Y')
                  @ Matrix.Translation((0, ys, 11.6)) @ Matrix.Rotation(math.radians(side * 22), 4, 'Z'))
             chamfer_box(mb, -1.0, 1.0, -0.85, 0.85, 0.0, 1.0, 0.25, M_RUBBER, m)
-    # dished steel rim + hub + axle + hex nuts
-    rim = [(0, -4.2), (3.2, -4.2), (3.6, -2.4), (6.2, -1.6), (7.4, -2.9), (8.0, -2.9),
-           (8.0, 2.9), (7.4, 2.9), (6.2, 1.6), (3.6, 2.4), (3.2, 4.2), (0, 4.2)]
-    ch_lathe(mb, rim, M_METAL, 48, to_wheel)
-    ch_lathe(mb, [(0, -8.2), (1.0, -8.2), (1.0, 8.2), (0, 8.2)], M_METAL, 18, to_wheel)
-    for s in (-1, 1):
-        z0, z1 = (6.9, 7.9) if s > 0 else (-7.9, -6.9)
-        ch_lathe(mb, [(0, z0), (1.75, z0), (1.75, z1), (0, z1)], M_METAL, 6, to_wheel)
+    hb = AXLE_HOLE_HUB                         # bore is part of the hub (no boolean through the hub)
+    rim = [(hb, -4.2), (3.2, -4.2), (3.6, -2.4), (6.2, -1.6), (7.4, -2.6), (8.7, -2.6),
+           (8.7, 2.6), (7.4, 2.6), (6.2, 1.6), (3.6, 2.4), (3.2, 4.2), (hb, 4.2)]
+    mb.lathe(rim, M_METAL, 48, tw @ Matrix.Rotation(math.radians(3.75), 4, 'Z'))
 
-    # tray: rounded, tapered pan with sloped front, 1.1 mm wall and rolled rim
-    zb, zt, rf, t = 24.0, 40.0, 3.0, 1.1
+
+def wb_axle(mb):
+    """axle pin with a hex head on the -Y side"""
+    tw = _to_wheel()
+    mb.lathe([(0, -7.3), (AXLE_R, -7.3), (AXLE_R, 7.8), (0, 7.8)], M_METAL, 18, tw)
+    mb.lathe([(0, 7.6), (1.75, 7.6), (1.75, 8.6), (0, 8.6)], M_METAL, 6, tw)     # head (y −8.6…−7.6)
+
+
+def wb_tray(mb, t_side=1.1, t_floor=1.6):
+    """rounded, tapered pan with sloped front, rolled rim"""
+    zb, zt, rf = 24.0, 40.0, 3.0
     top = dict(cx=-26.0, hx=31.0, hy=21.0, r=8.0)
     bot = dict(cx=-35.0, hx=17.0, hy=12.5, r=5.0)
 
     def ring(z, shrink):
-        s = (z - zb) / (zt - zb)
-        p = {k: bot[k] + (top[k] - bot[k]) * s for k in top}
+        sct = (z - zb) / (zt - zb)
+        p = {k: bot[k] + (top[k] - bot[k]) * sct for k in top}
         pts = rounded_rect(p["cx"], 0.0, p["hx"] - shrink, p["hy"] - shrink, p["r"] - shrink, 8)
         return [(x, y, z) for x, y in pts]
 
@@ -257,31 +268,106 @@ def build_wheelbarrow(coll):
         levels.append((zb + rf * (1 - math.cos(th)), rf * (1 - math.sin(th))))
     for k in range(1, 11):
         levels.append((zb + rf + (zt - zb - rf) * k / 10, 0.0))
-    outer = [ring(z, s) for z, s in levels]
-    inner = [ring(max(z, zb + t) if s > 0 else z, s + t) for z, s in levels]
-    inner[0] = ring(zb + t, rf + t)
+    outer = [ring(z, sh) for z, sh in levels]
+    inner = [ring(max(z, zb + t_floor) if sh > 0 else z, sh + t_side) for z, sh in levels]
+    inner[0] = ring(zb + t_floor, rf + t_side)
     loft(mb, outer + inner[::-1], M_PAINT)
-    lip = [(x, y, zt - 0.35) for x, y in rounded_rect(top["cx"], 0, top["hx"] + 0.1, top["hy"] + 0.1,
-                                                      top["r"] + 0.1, 10)]
-    sweep(mb, lip, 0.95, M_PAINT, 12, closed=True)
+    lip = [(x, y, zt - 0.45) for x, y in rounded_rect(top["cx"], 0, top["hx"] + 0.3, top["hy"] + 0.3,
+                                                      top["r"] + 0.3, 10)]
+    sweep(mb, lip, 0.9, M_PAINT, 12, closed=True)
 
-    # tubular frame Ø 2.5
+
+def wb_frame(mb, grow=0.0, plates=True):
+    """tubular frame Ø2.5 (grow > 0 builds the groove cutter for the tray)"""
+    R = WB_R
     for s in (-1, 1):
-        rail = catmull([(0.37, s * 5.85, R + 0.11), (-8, s * 7.6, 17.6), (-20, s * 10.6, 23.35), (-40, s * 12.2, 23.45),
-                        (-58, s * 13.5, 26.0), (-72, s * 14.5, 30.0), (-87, s * 15.0, 33.6)], 12)
-        sweep(mb, rail, 1.25, M_METAL, 16)
-        # front stay to the tray nose
+        rail = catmull([(0.37, s * 6.05, R + 0.11), (-8, s * 7.6, 17.6), (-20, s * 10.6, 23.35),
+                        (-40, s * 12.2, 23.45), (-58, s * 13.5, 26.0), (-72, s * 14.5, 30.0),
+                        (-87, s * 15.0, 33.6)], 12)
+        sweep(mb, rail, 1.25 + grow, M_METAL, 16)
         sweep(mb, catmull([(-5, s * 7.0, 15.8), (-5.5, s * 10.5, 24), (-8.1, s * 12.6, 31.5)], 8),
-              1.0, M_METAL, 12)
-        # bent leg with foot
+              1.0 + grow, M_METAL, 12)
+        if grow:
+            continue
         sweep(mb, catmull([(-51, s * 13.2, 25.4), (-53.5, s * 14.4, 12), (-55, s * 15.0, 3.0),
                            (-52, s * 15.0, 1.2), (-45, s * 15.0, 1.2)], 10), 1.2, M_METAL, 14)
-        # rubber grip with ridges
         g0, g1 = Vector((-74.5, s * 14.65, 30.7)), Vector((-88.5, s * 15.05, 33.9))
         sweep(mb, [g0.lerp(g1, k / 40) for k in range(41)],
               lambda q: 1.65 + 0.14 * math.cos(q * 2 * math.pi * 9), M_RUBBER, 16)
-    sweep(mb, [(-40.13, -12.2, 23.55), (-40.13, 12.2, 23.55)], 1.0, M_METAL, 12)
-    sweep(mb, [(-12, -8.9, 20.2), (-12, 8.9, 20.2)], 1.0, M_METAL, 12)
+        if plates:                                   # fork plates that hold the axle
+            y0, y1 = (4.45, 5.95) if s > 0 else (-5.95, -4.45)
+            chamfer_box(mb, -3.0, 3.0, y0, y1, R - 3.0, R + 3.0, 0.5, M_METAL)
+    sweep(mb, [(-40.13, -12.2, 23.55), (-40.13, 12.2, 23.55)], 1.0 + grow, M_METAL, 12)
+    if not grow:
+        sweep(mb, [(-12, -8.9, 20.2), (-12, 8.9, 20.2)], 1.0, M_METAL, 12)
+
+
+def _cut(ob, cutter_mb):
+    cut_ob = cutter_mb.build("_cut", bpy.context.scene.collection)
+    md = ob.modifiers.new("cut", 'BOOLEAN')
+    md.operation, md.object, md.solver = 'DIFFERENCE', cut_ob, 'EXACT'
+    md.use_self = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    new = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.remove(md)
+    old = ob.data
+    ob.data = new
+    bpy.data.meshes.remove(old)
+    me = cut_ob.data
+    bpy.data.objects.remove(cut_ob, do_unlink=True)
+    bpy.data.meshes.remove(me)
+
+
+SPLIT_Y = 0.0137     # wheel split plane, just off the tyre's vertex ring
+
+
+def _axle_cutter(r=None, half=None):
+    cm = MB()
+    if r:
+        cm.lathe([(0, -12.0), (r, -12.0), (r, 12.0), (0, 12.0)], M_METAL, 20,
+                 _to_wheel() @ Matrix.Rotation(math.radians(7), 4, 'Z'))
+    if half == "keep+":
+        cm.box(-20, 20, -20, SPLIT_Y, -10, 40, M_METAL)
+    elif half == "keep-":
+        cm.box(-20, 20, SPLIT_Y, 20, -10, 40, M_METAL)
+    return cm
+
+
+def build_wheelbarrow_kit(coll):
+    """
+    the wheelbarrow as 5 printable parts, all placed in their assembled position:
+      X1-1 tray (upside down, no supports)   X1-2 frame (tree supports)
+      X1-3 / X1-4 wheel halves (cut face down)   X1-5 axle pin (stands on its head)
+    """
+    parts = []
+
+    def mk(builder, code, name, rot, sup, explode, cutter=None):
+        mb = MB()
+        builder(mb)
+        ob = mb.build(f"{code}_{name}", coll)
+        if cutter is not None:
+            _cut(ob, cutter)
+        place(ob, -50, -115, -30)
+        parts.append(dict(obj=ob, code=code, name=name, print_rot=tuple(math.radians(a) for a in rot),
+                          support=sup, explode=Vector(explode)))
+
+    groove = MB()
+    wb_frame(groove, grow=TRAY_GROOVE, plates=False)
+    mk(wb_tray, "X1-1", "Wheelbarrow tray", (180, 0, 0), False, (0, 0, 34), groove)
+    mk(wb_frame, "X1-2", "Wheelbarrow frame", (0, 0, 0), True, (0, 0, 0), _axle_cutter(AXLE_HOLE_FORK))
+    mk(wb_wheel, "X1-3", "Wheel half A", (90, 0, 0), False, (30, 9, 0), _axle_cutter(None, "keep+"))
+    mk(wb_wheel, "X1-4", "Wheel half B", (-90, 0, 0), False, (30, -9, 0), _axle_cutter(None, "keep-"))
+    mk(wb_axle, "X1-5", "Axle pin", (90, 0, 0), False, (14, -30, 0))
+    return parts
+
+
+def build_wheelbarrow(coll):
+    """single-piece wheelbarrow (kept for reference / renders)"""
+    mb = MB()
+    wb_wheel(mb)
+    wb_axle(mb)
+    wb_tray(mb)
+    wb_frame(mb)
     ob = mb.build("Wheelbarrow", coll)
     place(ob, -50, -115, -30)
     return ob
@@ -588,7 +674,9 @@ def build_sand_pile(coll):
     return ob
 
 
-BUILDERS = [(build_wheelbarrow, "X1", True), (build_cement_pallet, "X2", False),
+PRINT_ROT = {"X4": (-90.0, 0.0, 0.0)}              # shovel lies flat
+
+BUILDERS = [(build_cement_pallet, "X2", False),
             (build_mortar_board, "X3", False), (build_shovel, "X4", True),
             (build_bucket, "X5", True), (build_loose_bricks, "X6", False),
             (build_sand_pile, "X7", False)]

@@ -428,12 +428,21 @@ def build_base(coll):
 
 def build_props(coll):
     import props_hd                        # high-poly props (X1–X7)
+    t = time.time()
+    for wp in props_hd.build_wheelbarrow_kit(coll):     # X1 as a 5-part kit
+        finalize(wp["obj"])
+        props_hd.smooth(wp["obj"])
+        register(wp["obj"], wp["code"], wp["name"], 13, explode=wp["explode"],
+                 print_rot=wp["print_rot"], support=wp["support"])
+        print(f"[kit] {wp['obj'].name}: {len(wp['obj'].data.polygons)} faces")
+    print(f"[kit] wheelbarrow kit {time.time() - t:.1f}s")
     for fn, code, sup in props_hd.BUILDERS:
         t = time.time()
         ob = fn(coll)
         ob.name = f"{code}_{ob.name}"
         finalize(ob)
-        register(ob, code, ob.name.split("_", 1)[1], 13, explode=(0, -40, -60), support=sup)
+        rot = tuple(math.radians(v) for v in props_hd.PRINT_ROT.get(code, (0, 0, 0)))
+        register(ob, code, ob.name.split("_", 1)[1], 13, explode=(0, -40, -60), support=sup, print_rot=rot)
         if code in props_hd.SMOOTH:
             props_hd.smooth(ob)
         print(f"[kit] {ob.name}: {len(ob.data.polygons)} faces, {time.time() - t:.1f}s")
@@ -449,11 +458,11 @@ def print_mesh(part):
     eo = ob.evaluated_get(dg)
     me = eo.to_mesh()
     rx, ry, rz = part["print_rot"]
-    m = (Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(ry, 4, 'Y') @ Matrix.Rotation(rx, 4, 'X')
-         @ Matrix.Translation(-part["home"]) @ ob.matrix_world)
-    if part["code"] == "X4":   # shovel: lay flat
-        m = Matrix.Rotation(math.radians(90), 4, 'Z') @ Matrix.Rotation(math.radians(-78), 4, 'X') \
-            @ Matrix.Translation(-part["home"]) @ ob.matrix_world
+    rot = Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(ry, 4, 'Y') @ Matrix.Rotation(rx, 4, 'X')
+    if part["group"] == 13:    # props: print rotation is given in the prop's own (local) frame
+        m = rot @ Matrix.Diagonal(Vector((*ob.scale, 1.0)))
+    else:
+        m = rot @ Matrix.Translation(-part["home"]) @ ob.matrix_world
     me.calc_loop_triangles()
     verts = [tuple(m @ v.co) for v in me.vertices]
     faces = [tuple(t.vertices) for t in me.loop_triangles]
@@ -766,14 +775,15 @@ def make_instructions(out_dir):
     from PIL import Image
     cam.data.type, cam.data.lens = 'PERSP', 85
     tiles = []
-    shots = [("X1", (1, -1.3, 0.8)), ("X2", (1, -1.2, 0.9)), ("X3", (0.8, -1.2, 1.0)), ("X5", (0.9, -1.2, 0.7)),
+    shots = [("X1-2", (1, -1.3, 0.8)), ("X2", (1, -1.2, 0.9)), ("X3", (0.8, -1.2, 1.0)), ("X5", (0.9, -1.2, 0.7)),
              ("X4", (1, -1.4, 0.5)), ("X6", (0.4, -1.2, 0.9)), ("X7", (0.8, -1.2, 0.8))]
     by_code = {p["code"]: p for p in allp}
     for code, d in shots:
         reset()
-        show([by_code[code]] + [p for p in allp if p["group"] == 1])
+        group = [p for p in allp if p["code"].startswith("X1-")] if code == "X1-2" else [by_code[code]]
+        show(group + [p for p in allp if p["group"] == 1])
         ob = by_code[code]["obj"]
-        pts = bbox_points([ob])
+        pts = bbox_points([p["obj"] for p in group])
         if code == "X6":                              # just the brick stack
             pts = [Vector((x, y, z)) for x in (146, 174) for y in (-134, -106) for z in (0, 20)]
         if code == "X4":
@@ -784,7 +794,7 @@ def make_instructions(out_dir):
         cam.location = c + dv * size * 4.4
         cam.rotation_euler = (-dv).to_track_quat('-Z', 'Y').to_euler()
         path = os.path.join(inst, f"_cu_{code}.png")
-        render_png(path, (800, 600), cam, (), (), code)
+        render_png(path, (800, 600), cam, (), (), "X1" if code == "X1-2" else code)
         tiles.append(path)
     sheet = Image.new("RGB", (1600, 2400), (230, 230, 228))
     for i, pth in enumerate(tiles):
@@ -793,6 +803,31 @@ def make_instructions(out_dir):
     sheet.save(os.path.join(inst, "12_props_closeups.png"))
     cam.data.type = 'ORTHO'
     print("[kit] rendered props close-ups")
+
+    # 5) wheelbarrow kit: exploded with numbered parts
+    reset()
+    wb = [p for p in allp if p["code"].startswith("X1-")]
+    for p in wb:
+        p["obj"].location = p["home"] + p["obj"].rotation_euler.to_matrix() @ p["explode"]
+    bpy.context.view_layer.update()
+    show(wb)
+    pts = bbox_points([p["obj"] for p in wb])
+    for p in wb:
+        pts += [v - p["obj"].rotation_euler.to_matrix() @ p["explode"] for v in bbox_points([p["obj"]])]
+    res = (1600, 1200)
+    fit_camera(cam, pts, res, 1.12)
+    names = {"X1-1": "X1-1 tray", "X1-2": "X1-2 frame", "X1-3": "X1-3 wheel A",
+             "X1-4": "X1-4 wheel B", "X1-5": "X1-5 axle"}
+    labels = [(names[p["code"]], centre(p["obj"]), (50, 110, 60)) for p in wb]
+    arrows = [(centre(p["obj"]), centre(p["obj"]) - p["obj"].rotation_euler.to_matrix() @ p["explode"])
+              for p in wb if p["explode"].length > 0]
+    render_png(os.path.join(inst, "13_wheelbarrow_kit.png"), res, cam, labels, arrows,
+               "Wheelbarrow kit (X1): 5 parts", [
+                   "1. Glue wheel halves X1-3 + X1-4",
+                   "2. Put the wheel between the fork plates",
+                   "3. Push axle X1-5 through plate-wheel-plate",
+                   "4. Seat tray X1-1 on the frame grooves (glue)"])
+    print("[kit] rendered wheelbarrow kit")
 
     # 5) final assembled view
     reset()
