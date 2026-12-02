@@ -45,6 +45,8 @@ random.seed(SEED)
 T0 = time.time()
 VIS = 0.574            # visible radius of an isolated metaball / its radius (threshold 0.6)
 CLR = 0.25             # radial clearance for pegs / rods in holes (mm)
+if "--clr" in argv:
+    CLR = float(argv[argv.index("--clr") + 1])
 ROD_R = 4.0            # 8 mm rods
 SOLVERS = [e.identifier for e in bpy.types.BooleanModifier.bl_rna.properties['solver'].enum_items]
 SOLVER = 'MANIFOLD' if 'MANIFOLD' in SOLVERS else 'EXACT'
@@ -482,6 +484,9 @@ def pod_balls(start, tip, r0, rt, droop=0.0):
             els.append(E_ball(p + d * (rb * 0.6 + j * 1.6), rb * (1 - j * 0.12)))
 
 
+# user request: the long side arms (left and right of the cell) shortened in proportion
+SHORTEN = {(300, 552): 0.70, (370, 446): 0.72, (382, 640): 0.72, (880, 524): 0.75, (815, 458): 0.80, (810, 630): 0.85}
+POST_MOVE = {}
 for spec in PODS:
     (u, v), y, r0, rt = spec[:4]
     tip = px_axis(u, v, 1, y)
@@ -490,6 +495,10 @@ for spec in PODS:
     start = M_C + Vector((d.x * M_RX, d.y * M_RY, d.z * M_RZ)) * 0.74
     if len(spec) > 4:                                    # root moved so the arm stays out of the cut-away
         start += Vector(spec[4])
+    if (u, v) in SHORTEN:
+        new_tip = start + (tip - start) * SHORTEN[(u, v)]
+        POST_MOVE[(u, v)] = new_tip - tip
+        tip = new_tip
     rt_eff = rt * 1.25
     tip = tip - (tip - start).normalized() * rt_eff * 1.05     # pixel = outer edge of the bulb
     pod_balls(start, tip, r0 * 0.98, rt_eff, droop=3.0)
@@ -500,6 +509,12 @@ for az, z, L in BACK_PODS:                                # hidden side, keeps t
     tip.y = min(tip.y, 100.0)
     pod_balls(start, tip, 11.0, 5.4)
 
+# the two short posts follow the tips of the shortened arms they carry
+for k, (u_, v_) in enumerate(((382, 640), (880, 524))):
+    p_, top_ = POSTS[k]
+    dm = POST_MOVE.get((u_, v_), Vector())
+    POSTS[k] = (Vector((p_.x + dm.x, p_.y + dm.y)), top_ + dm.z)
+log("posts %s" % [(tuple(round(c, 1) for c in p_), round(t_, 1)) for p_, t_ in POSTS])
 macro = metaball_object("Macrophage_Body", els, 1.6, C_MAC)
 remesh(macro, 1.0 / QUALITY)
 displace(macro, 20.0, 3.0)
@@ -684,11 +699,16 @@ def offset_copy(ob, dist, name):
 
 L = 210.0
 T_FLOOR = T_C.z - 46.0
-ta, tb = rot2(VIEW, 50), rot2(VIEW, -50)
-poly = [(T_C.x, T_C.y), (T_C.x + tb.x * L, T_C.y + tb.y * L), (T_C.x + VIEW.x * L * 1.4, T_C.y + VIEW.y * L * 1.4),
+# user request: the T-cell opening faces the front of the display (-Y), not front-left like the macrophage.
+# The whole T-cell interior (cut, nucleus, organelles) is the photo layout turned about the cell's vertical axis.
+T_ROT_DEG = math.degrees(math.atan2(-1.0, 0.0) - math.atan2(VIEW.y, VIEW.x))
+T_ROT = Matrix.Rotation(math.radians(T_ROT_DEG), 3, 'Z')
+T_DIR = (T_ROT @ VIEW).normalized()
+ta, tb = rot2(T_DIR, 50), rot2(T_DIR, -50)
+poly = [(T_C.x, T_C.y), (T_C.x + tb.x * L, T_C.y + tb.y * L), (T_C.x + T_DIR.x * L * 1.4, T_C.y + T_DIR.y * L * 1.4),
         (T_C.x + ta.x * L, T_C.y + ta.y * L)]
 cut_T = organic_cutter("cut_T", poly, T_FLOOR, T_C.z + 120,
-                       [(T_C + VIEW * 16 + Vector((0, 0, 4)), (28.0, 28.0, 36.0))], voxel=1.0, rounding=30, noise=1.2)
+                       [(T_C + T_DIR * 16 + Vector((0, 0, 4)), (28.0, 28.0, 36.0))], voxel=1.0, rounding=30, noise=1.2)
 
 M_FLOOR = 93.0
 K = px_axis(545, 553, 2, M_FLOOR)                         # back-left corner of the floor (photo)
@@ -743,7 +763,7 @@ boolean(macro, cutter_cyls("posttops", [((p.x, p.y, 0), (p.x, p.y, top + 4)) for
 # ================================================================ nuclei: complete spheres in sockets
 log("nuclei")
 TN_R = 44 * MM_PX
-TN_C = px_plane(595, 177, VIEW, T_C + VIEW * 12)
+TN_C = T_C + T_ROT @ (px_plane(595, 177, VIEW, T_C + VIEW * 12) - T_C)
 bm = bmesh.new()
 p_ellipsoid(bm, Matrix.Translation(TN_C), TN_R, TN_R, TN_R, 64, 32)
 t_nuc = obj_from_bm("T_Nucleus", bm, C_TC)
@@ -799,6 +819,8 @@ def GR(prefix, name):
 
 def hit(prefix, u, v):
     o, d = px_ray(u, v)
+    if prefix == "T_":                                   # photo layout turned with the T-cell cut
+        o, d = T_C + T_ROT @ (o - T_C), T_ROT @ d
     loc, nrm, i, dist = CORE_TREE[prefix].ray_cast(o, d)
     return loc, nrm
 
@@ -809,7 +831,7 @@ def place(prefix, u, v, depth=0.0, ang=0.0):
     if loc is None:
         log("  (no surface at pixel %d,%d)" % (u, v))
         return None
-    if nrm.dot(VIEW) < 0:
+    if nrm.dot(T_DIR if prefix == "T_" else VIEW) < 0:
         nrm = -nrm
     return frame(loc - nrm * depth, nrm) @ Matrix.Rotation(math.radians(ang), 4, 'Z')
 
@@ -862,8 +884,9 @@ def cisternae(prefix, color, C, r0, n, az0, az1, el0, el1, t=2.2, gap=1.3, slice
 vaz = math.degrees(math.atan2(VIEW.y, VIEW.x))
 
 # ---- Helper T cell ----
-cisternae("T_", "ER", TN_C, TN_R + 1.6, 5, vaz - 150, vaz - 62, -20, 62)          # rough ER wrapping the nucleus (left)
-cisternae("T_", "ER", TN_C, TN_R + 1.6, 5, vaz + 40, vaz + 125, -62, 8)          # and lower right
+taz = vaz + T_ROT_DEG
+cisternae("T_", "ER", TN_C, TN_R + 1.6, 5, taz - 150, taz - 62, -20, 62)          # rough ER wrapping the nucleus (left)
+cisternae("T_", "ER", TN_C, TN_R + 1.6, 5, taz + 40, taz + 125, -62, 8)          # and lower right
 mito3d("T_", place("T_", 645, 123, 0.5, 125), 22, 13)
 mito3d("T_", place("T_", 552, 218, 0.0, 80), 20, 12)
 mito3d("T_", place("T_", 515, 120, 1.5, 40), 15, 9)
@@ -873,7 +896,7 @@ if gM:
     nrm = gM.to_3x3() @ Vector((0, 0, 1))
     az_n, el_n = math.degrees(math.atan2(nrm.y, nrm.x)), math.degrees(math.asin(max(-1, min(1, nrm.z))))
     cisternae("T_", "Golgi", gM @ Vector((0, 0, 0)), 7.5, 4, az_n - 38, az_n + 38, el_n - 30, el_n + 30, t=1.6, gap=1.0, slice_=True)
-nucleolus = TN_C + (VIEW * 0.85 + Vector((0.25, 0, 0.35))).normalized() * (TN_R - 2.5)
+nucleolus = TN_C + (T_DIR * 0.85 + T_ROT @ Vector((0.25, 0, 0.35))).normalized() * (TN_R - 2.5)
 p_ellipsoid(G("T_", "Nucleolus"), Matrix.Translation(nucleolus), 6.0, 6.0, 6.0, 64, 32)
 cM = place("T_", 640, 238, 1.0)
 if cM:
@@ -985,14 +1008,14 @@ for ob in org_objs + [t_nuc, m_nuc]:
     boolean(core, ob)
 
 
-def inclusions(name, core0, shell, n, rmin, rmax, coll):
+def inclusions(name, core0, shell, n, rmin, rmax, coll, face=VIEW):
     shell_tree = bvh(shell)
     bm = bmesh.new()
     placed = 0
     for v in random.sample(list(core0.data.vertices), min(len(core0.data.vertices), n * 30)):
         if placed >= n:
             break
-        if v.normal.dot(VIEW) < 0.15:
+        if v.normal.dot(face) < 0.15:
             continue
         r = random.uniform(rmin, rmax)
         c = v.co + v.normal * 2.4
@@ -1007,7 +1030,7 @@ def inclusions(name, core0, shell, n, rmin, rmax, coll):
 
 
 inclusions("M_Inclusions", m_core0, macro, 45, 1.1, 1.8, C_MAC)
-inclusions("T_Inclusions", t_core0, tcell, 30, 1.1, 1.6, C_TC)
+inclusions("T_Inclusions", t_core0, tcell, 30, 1.1, 1.6, C_TC, T_DIR)
 
 # membrane rim faces (where the cut opened the membrane) get the rim material
 CUT_FACE_IDX = {}
