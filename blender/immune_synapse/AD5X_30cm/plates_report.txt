@@ -14,25 +14,25 @@ AD5X plates (height 30 cm, scale 0.8463, clearance 0.25 mm)
      size of the plate's parts together (as assembled): 349 x 119 x 283 mm
      largest single part: Plaque_Plate 127 mm OK
 == C_Macrophage_Left  colours: Lilac (PLA Matte Lilac Purple #AE96D4), Orange (PLA Basic Orange #FF6A13), Pink (PLA Matte Sakura Pink #E8AFCF), Purple (PLA Basic Purple #5E43B7)
-     slot 1  Lilac        36.6 g
+     slot 1  Lilac        28.8 g
      slot 2  Orange        0.1 g
-     slot 3  Pink         21.0 g
+     slot 3  Pink         18.2 g
      slot 4  Purple        0.2 g
-     size of the plate's parts together (as assembled): 100 x 108 x 118 mm
+     size of the plate's parts together (as assembled): 72 x 99 x 118 mm
      largest single part: Macrophage_Body_L 118 mm OK
 == D_Macrophage_Right  colours: Lilac (PLA Matte Lilac Purple #AE96D4), Orange (PLA Basic Orange #FF6A13), Pink (PLA Matte Sakura Pink #E8AFCF), Purple (PLA Basic Purple #5E43B7)
-     slot 1  Lilac       100.6 g
-     slot 2  Orange        4.0 g
-     slot 3  Pink        104.8 g
+     slot 1  Lilac        97.4 g
+     slot 2  Orange        4.1 g
+     slot 3  Pink        103.7 g
      slot 4  Purple       20.8 g
-     size of the plate's parts together (as assembled): 164 x 140 x 123 mm
-     largest single part: Macrophage_Body_R 164 mm OK
+     size of the plate's parts together (as assembled): 149 x 140 x 123 mm
+     largest single part: Macrophage_Body_R 149 mm OK
 == E_T_Cell  colours: Brown (PLA Basic Brown #9D432C), Mandarin (PLA Matte Mandarin Orange #F99963), Pumpkin (PLA Basic Pumpkin Orange #FF9016), Red (PLA Basic Red #C12E1F)
-     slot 1  Brown        36.3 g
-     slot 2  Mandarin     82.1 g
-     slot 3  Pumpkin      76.5 g
-     slot 4  Red           3.5 g
-     size of the plate's parts together (as assembled): 125 x 119 x 111 mm
+     slot 1  Brown        36.1 g
+     slot 2  Mandarin     82.0 g
+     slot 3  Pumpkin      76.6 g
+     slot 4  Red           3.4 g
+     size of the plate's parts together (as assembled): 125 x 107 x 111 mm
      largest single part: T_Cell_Body 125 mm OK
 == F_Receptors_1  colours: Blue (PLA Basic Blue #0A2989), Green (PLA Basic Bambu Green #00AE42), Orange (PLA Basic Orange #FF6A13), Red (PLA Basic Red #C12E1F)
      slot 1  Blue          2.1 g
@@ -46,20 +46,20 @@ AD5X plates (height 30 cm, scale 0.8463, clearance 0.25 mm)
      slot 2  Silver       11.8 g
      slot 3  Turquoise     2.0 g
      slot 4  Yellow        2.0 g
-     size of the plate's parts together (as assembled): 240 x 80 x 252 mm
+     size of the plate's parts together (as assembled): 240 x 69 x 252 mm
      largest single part: Rod_Right_Upper 115 mm OK
 
 Filament totals (no supports, 2 walls, 5%% cubic infill):
   Black      PLA Matte Charcoal           #000000   288.3 g
-  Lilac      PLA Matte Lilac Purple       #AE96D4   137.2 g
-  Pink       PLA Matte Sakura Pink        #E8AFCF   125.8 g
-  Mandarin   PLA Matte Mandarin Orange    #F99963    82.1 g
-  Pumpkin    PLA Basic Pumpkin Orange     #FF9016    76.5 g
+  Lilac      PLA Matte Lilac Purple       #AE96D4   126.2 g
+  Pink       PLA Matte Sakura Pink        #E8AFCF   121.9 g
+  Mandarin   PLA Matte Mandarin Orange    #F99963    82.0 g
+  Pumpkin    PLA Basic Pumpkin Orange     #FF9016    76.6 g
   Gold       PLA Basic Gold               #E4BD68    38.2 g
-  Brown      PLA Basic Brown              #9D432C    36.3 g
-  Purple     PLA Basic Purple             #5E43B7    21.1 g
+  Brown      PLA Basic Brown              #9D432C    36.1 g
+  Purple     PLA Basic Purple             #5E43B7    21.0 g
   Silver     PLA Basic Silver             #A6A9AA    11.8 g
-  Red        PLA Basic Red                #C12E1F     5.0 g
+  Red        PLA Basic Red                #C12E1F     4.9 g
   Orange     PLA Basic Orange             #FF6A13     4.5 g
   Green      PLA Basic Bambu Green        #00AE42     2.6 g
   Blue       PLA Basic Blue               #0A2989     2.1 g
@@ -67,4 +67,4 @@ Filament totals (no supports, 2 walls, 5%% cubic infill):
   Turquoise  PLA Basic Turquoise          #00B1B7     2.0 g
   TextBlack  PLA Basic Black              #000000     1.3 g
   Bronze     PLA Basic Bronze             #847D48     0.9 g
-  TOTAL 838 g
+  TOTAL 822 g
