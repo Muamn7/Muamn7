@@ -58,10 +58,14 @@ def plan(plate, files):
     info = {f: parse(f) for f in files}
     by = lambda pred: [f for f in files if pred(info[f][2])]
     objs = []
-    if plate in ("C_Macrophage_Left", "D_Macrophage_Right", "E_T_Cell"):
+    if plate == "E2_T_Cell_Shell":                    # lower cup rim up, upper cap turned over (rim on the bed)
+        for f in files:
+            objs.append((info[f][2], [f], "flip" if "Upper" in info[f][2] else None))
+    elif plate in ("C_Macrophage_Left", "D_Macrophage_Right", "E_T_Cell", "E1_T_Cell_Core"):
         loose = by(lambda n: "Dowel_Pins" in n)
         main = [f for f in files if f not in loose]
-        title = {"C_Macrophage_Left": "Macrophage_Left_Half", "D_Macrophage_Right": "Macrophage_Right_Half", "E_T_Cell": "Helper_T_Cell"}[plate]
+        title = {"C_Macrophage_Left": "Macrophage_Left_Half", "D_Macrophage_Right": "Macrophage_Right_Half", "E_T_Cell": "Helper_T_Cell",
+                 "E1_T_Cell_Core": "Helper_T_Cell_Core"}[plate]
         objs.append((title, main, None))
         for f in loose:
             objs.append((info[f][2], [f], None))
@@ -136,6 +140,8 @@ def build_plate(plate):
             plate_f = [f for f in fl if info[f][2].endswith("_Plate")][0]
             text_c = np.vstack([meshes[f][0] for f in fl if info[f][2].endswith("_Text")]).mean(axis=0)
             R = pca_frame(meshes[plate_f][0], "flat", text_c)
+        elif orient == "flip":
+            R = np.diag([1.0, -1.0, -1.0])
         elif orient == "long":
             R = pca_frame(allv, "long")
         rv = allv @ R.T
@@ -147,6 +153,29 @@ def build_plate(plate):
             parts.append((f, V @ R.T - off, F))
         prepared.append((name, parts, hi - lo))
     pos = pack([(s[0], s[1]) for _, _, s in prepared])
+    if plate == "E2_T_Cell_Shell" and len(prepared) == 2:   # two near-elliptical shells: diagonal fit on one bed
+        h = [p_[2] for p_ in prepared]
+        a0 = (3.5 + h[0][0] / 2, 3.5 + h[0][1] / 2)
+        a1 = (BED - 3.5 - h[1][0] / 2, BED - 3.5 - h[1][1] / 2)
+        pos = [(a0[0], a0[1], 0), (a1[0], a1[1], 0)]
+    # footprint check on a 0.5 mm raster: parts on the same plate keep >= 2 mm apart and stay on the bed
+    res = 0.5
+    occ = {}
+    for (name, parts, size), (cx, cy, pl) in zip(prepared, pos):
+        pts = np.vstack([V for _, V, _ in parts])[:, :2] + np.array([cx, cy])
+        if pts.min() < 0 or pts.max() > BED:
+            print("  !! %s leaves the bed" % name)
+        g = np.zeros((int(BED / res) + 1,) * 2, bool)
+        ij = np.clip((pts / res).astype(int), 0, g.shape[0] - 1)
+        g[ij[:, 0], ij[:, 1]] = True
+        k = int(2.0 / res)
+        gd = g.copy()
+        for dx in range(-k, k + 1):
+            for dy in range(-k, k + 1):
+                gd |= np.roll(np.roll(g, dx, 0), dy, 1)
+        if pl in occ and (occ[pl] & gd).any():
+            print("  !! %s overlaps another part" % name)
+        occ[pl] = occ.get(pl, np.zeros_like(g)) | g
     n_plates = max(p[2] for p in pos) + 1
     for (name, parts, size), p in zip(prepared, pos):
         if size[0] > BED - 2 * MARGIN + 1 or size[1] > BED - 2 * MARGIN + 1 or size[2] > BED:

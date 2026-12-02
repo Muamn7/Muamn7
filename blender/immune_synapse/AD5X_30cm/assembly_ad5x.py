@@ -219,6 +219,8 @@ for k, isl in enumerate(islands):
 bm.free()
 kill(col)
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "t_split.py")).read())
+
 # ------------------------------------------------------------------ 5. print plates (<= 4 colours, <= 220 mm)
 FIL = {  # slot colour : (filament, hex)
     "Black": ("PLA Matte Charcoal", "000000"), "Gold": ("PLA Basic Gold", "E4BD68"), "TextBlack": ("PLA Basic Black", "000000"),
@@ -234,7 +236,7 @@ M_PURPLE = ("M_Nucleus", "M_Golgi", "M_Rough_ER", "M_Smooth_ER", "M_Vesicles_MVB
             "M_Inclusions", "M_Granules", "M_Cristae", "M_Phagosome_core")
 M_ORANGE = ("M_Mitochondria", "M_Phagosome", "M_Vesicles", "M_Lysosome")
 T_BROWN = ("T_Nucleus", "T_ER", "T_Golgi", "T_Cristae", "T_Centrioles")
-T_RED = ("T_Nucleolus", "T_Mitochondria", "T_Granules", "T_Vesicles", "T_Lysosome", "T_Lysosomes_dense", "T_Deep_granules", "T_Inclusions")
+T_RED = ("T_Nucleolus", "T_Mitochondria", "T_Granules", "T_Vesicles", "T_Lysosome", "T_Lysosomes_dense", "T_Deep_granules")
 
 
 def colour_of(n):
@@ -249,7 +251,7 @@ def colour_of(n):
         return "Purple"
     if base in M_ORANGE:
         return "Orange"
-    if n == "T_Cell_Body":
+    if n.startswith("T_Shell_"):
         return "Pumpkin"
     if n == "T_Cell_Cytoplasm":
         return "Mandarin"
@@ -281,8 +283,10 @@ def plate_of(n):
         return "C_Macrophage_Left"
     if n.endswith("_R") and n.startswith(("Macrophage_", "M_")):
         return "D_Macrophage_Right"
+    if n.startswith("T_Shell_"):
+        return "E2_T_Cell_Shell"
     if n.startswith("T_"):
-        return "E_T_Cell"
+        return "E1_T_Cell_Core"
     if n in ("TCR", "MHC_II", "CD4", "Antigen_Peptide"):
         return "F_Receptors_1"
     if n in ("CD28", "B7_CD80_CD86") or n.startswith(("Rod_Left", "Rod_Right", "Post_", "Wire_")):
@@ -404,7 +408,7 @@ PARTS = [  # number, name, object-name predicate, step
     (12, "MHC class II", lambda n: n == "MHC_II", 4),
     (13, "Antigenic peptide", lambda n: n == "Antigen_Peptide", 4),
     (14, "B7 (CD80/CD86)", lambda n: n == "B7_CD80_CD86", 4),
-    (15, "Helper T cell", lambda n: n.startswith("T_"), 5),
+    (15, "Helper T cell - core (cytoplasm + organelles)", lambda n: n.startswith("T_") and not n.startswith("T_Shell_"), 5),
     (16, "TCR", lambda n: n == "TCR", 5),
     (17, "CD4", lambda n: n == "CD4", 5),
     (18, "CD28", lambda n: n == "CD28", 5),
@@ -413,6 +417,8 @@ PARTS = [  # number, name, object-name predicate, step
     (21, "Labels (7)", lambda n: n.startswith("Label_") and not n.endswith("_Clip"), 6),
     (22, "Label clips (5)", lambda n: n.endswith("_Clip"), 6),
     (23, "Leader wires (7)", lambda n: n.startswith("Wire_"), 6),
+    (24, "Helper T cell - lower shell", lambda n: n == "T_Shell_Lower", 5),
+    (25, "Helper T cell - upper shell", lambda n: n == "T_Shell_Upper", 5),
 ]
 PART_OBJS = {num: [o for n, o in OBJ.items() if pred(n)] for num, name, pred, st in PARTS}
 for num, name, pred, st in PARTS:
@@ -571,9 +577,9 @@ V = Vector
 # exploded overview
 over = {1: V((-45, 0, 0)), 2: V((45, 0, 0)), 3: V((0, -10, 0)), 4: V((0, -70, -6)), 5: V((0, 0, 40)), 6: V((0, 0, 28)),
         7: V((0, 0, 55)), 8: V((0, 0, 85)), 9: V((-70, 0, 70)), 10: V((10, 0, 70)), 11: V((-35, 0, 70)),
-        12: V((0, 0, 115)), 13: V((0, -20, 135)), 14: V((0, 0, 115)), 15: V((0, 0, 200)), 16: V((-6, 0, 160)),
-        17: V((0, 0, 162)), 18: V((6, 0, 160)), 19: V((0, 0, 140)), 20: V((0, 0, 200)), 21: V((0, -60, 120)),
-        22: V((0, -30, 120)), 23: V((0, -60, 120))}
+        12: V((0, 0, 115)), 13: V((0, -20, 135)), 14: V((0, 0, 115)), 15: V((0, 0, 245)), 16: V((-6, 0, 150)),
+        17: V((0, 0, 152)), 18: V((6, 0, 150)), 19: V((0, 0, 180)), 20: V((0, 0, 180)), 21: V((0, -60, 120)),
+        22: V((0, -30, 120)), 23: V((0, -60, 120)), 24: V((0, 0, 180)), 25: V((0, 0, 310))}
 # split left/right halves of symmetric parts in the overview
 render_view(os.path.join(OUT, "00_exploded_overview.png"), set(ALL) - {23}, over, set(ALL) - {23, 3})
 STEPS = [
@@ -581,8 +587,9 @@ STEPS = [
     (2, {5: V((0, 0, 55)), 6: V((0, 0, 30)), 7: V((0, 0, 70)), 8: V((0, 0, 105))}, [5, 6, 7, 8]),
     (3, {9: V((-60, 0, 45)), 10: V((10, 0, 60)), 11: V((-30, 0, 50))}, [9, 10, 11]),
     (4, {12: V((0, 0, 45)), 13: V((0, 0, 75)), 14: V((0, 0, 45))}, [12, 13, 14]),
-    (5, {15: V((0, 0, 90)), 16: V((0, 0, 55)), 17: V((0, 0, 58)), 18: V((0, 0, 55)), 19: V((0, 0, 90)), 20: V((0, 0, 90))},
-     [15, 16, 17, 18, 19, 20]),
+    (5, {24: V((0, 0, 60)), 15: V((0, 0, 125)), 25: V((0, 0, 195)), 16: V((0, 0, 30)), 17: V((0, 0, 32)), 18: V((0, 0, 30)),
+         19: V((0, 0, 60)), 20: V((0, 0, 60))},
+     [24, 15, 25, 16, 17, 18, 19, 20]),
     (6, {21: V((0, -55, 0)), 22: V((0, -28, 0)), 23: V((0, -55, 0))}, [21, 22, 23]),
 ]
 done = set()
