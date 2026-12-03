@@ -35,9 +35,38 @@ def vol_of(o):
     return v
 
 
+def heal(ob):
+    """split edges shared by more than two faces (two solids touching along a line) so the result stays a clean
+    2-manifold for the next MANIFOLD boolean"""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bad = [e for e in bm.edges if not e.is_manifold]
+    if bad:
+        bmesh.ops.split_edges(bm, edges=bad)
+        bm.to_mesh(ob.data)
+        ob.data.update()
+    bm.free()
+    return len(bad)
+
+
 def sboolean(ob, cutter, op='DIFFERENCE', what=""):
     """boolean that never destroys a part: a solver that gives up (non-manifold input) leaves an empty mesh, so check the
     result, retry with the EXACT solver, and keep the original if both fail"""
+    # an empty result is right when the part lies wholly inside (DIFFERENCE) / outside (INTERSECT) the cutter
+    if op in ('DIFFERENCE', 'INTERSECT'):
+        ct = BVHTree.FromObject(cutter, dg())
+        vs = ob.data.vertices
+        smp = [vs[i].co for i in range(0, len(vs), max(1, len(vs) // 300))]
+        ins = []
+        for q in smp:
+            loc, nrm, i_, d_ = ct.find_nearest(q)
+            ins.append(loc is not None and (q - loc).dot(nrm) < 0)
+        if (op == 'DIFFERENCE' and all(ins)) or (op == 'INTERSECT' and not any(ins)):
+            me = ob.data
+            ob.data = bpy.data.meshes.new(me.name)
+            if me.users == 0:
+                bpy.data.meshes.remove(me)
+            return True
     keep = ob.data.copy()
     v0 = vol_of(ob)
     vc = abs(vol_of(cutter))
@@ -52,6 +81,7 @@ def sboolean(ob, cutter, op='DIFFERENCE', what=""):
             'INTERSECT': v1 <= min(v0, vc) + 0.5}[op]
         if ok:
             bpy.data.meshes.remove(keep)
+            heal(ob)
             return True
         old = ob.data
         ob.data = keep.copy()

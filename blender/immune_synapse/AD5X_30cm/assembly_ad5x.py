@@ -103,62 +103,8 @@ for o in MODEL:
 log("scaled %d objects by %.4f" % (len(MODEL), SC))
 OBJ = {o.name: o for o in MODEL}
 
-# ------------------------------------------------------------------ 2. macrophage in two halves (+ dowel pins)
-SPLIT_X = -58.0 * SC
-macro_names = [n for n in OBJ if n.startswith(("Macrophage_", "M_"))]
-halves = {"L": [], "R": []}
-for n in macro_names:
-    src = OBJ[n]
-    for side, (lo, hi) in (("L", (-999, SPLIT_X)), ("R", (SPLIT_X, 999))):
-        h = dup(src, n + "_" + side)
-        cut = box("half", (lo, -999, -999), (hi, 999, 999))
-        boolean(h, cut, 'INTERSECT')
-        kill(cut)
-        if len(h.data.polygons) < 8:
-            kill(h)
-            continue
-        halves[side].append(h)
-    kill(src)
-    del OBJ[n]
-for side in halves:
-    for h in halves[side]:
-        OBJ[h.name] = h
-# dowels across the split, inside solid cytoplasm behind the cut
-core_full = [OBJ[n] for n in OBJ if n.startswith("Macrophage_Cytoplasm")]
-trees = [BVHTree.FromObject(o, dg()) for o in core_full]
-
-
-def solid(p):
-    for t in trees:
-        loc, nrm, i, dist = t.find_nearest(p)
-        if loc is not None and (p - loc).dot(nrm) < 0 and dist > 3.2:
-            return True
-    return False
-
-
-pins_M = []
-cands = []
-for y in range(-20, 70, 4):
-    for z in range(48, 140, 4):
-        c = Vector((SPLIT_X, y, z))
-        if all(solid(c + Vector((dx, 0, 0))) for dx in (-11, -6, 6, 11)):
-            cands.append(c)
-if cands:                                                 # two pins as far apart as possible
-    best = max(((a, b) for a in cands for b in cands), key=lambda ab: (ab[0] - ab[1]).length)
-    pins_M = list(best)
-log("macrophage dowels at", [tuple(round(v, 1) for v in p) for p in pins_M])
-PIN_R, PIN_HOLE_R = 2.5, 2.75
-bm = bmesh.new()
-for c in pins_M:
-    cyl_bm(bm, c - Vector((12.5, 0, 0)), c + Vector((12.5, 0, 0)), PIN_HOLE_R, 32)
-holes = obj_from_bm("pinholes", bm)
-for n in list(OBJ):
-    if n.startswith(("Macrophage_Body", "Macrophage_Cytoplasm")):
-        boolean(OBJ[n], holes)
-bm = bmesh.new()
-for c in pins_M:
-    cyl_bm(bm, c - Vector((11.5, 0, 0)), c + Vector((11.5, 0, 0)), PIN_R, 32)
-OBJ["Macro_Dowel_Pins"] = obj_from_bm("Macro_Dowel_Pins", bm, bpy.data.collections["02_Macrophage"])
+# ------------------------------------------------------------------ 2. macrophage stays whole (210 x 140 mm fits the bed);
+# it is split into a coloured core + a 2-piece lilac shell later (m_split.py), like the T cell
 # base dowel pins (holes already in the base: r 3.15 full size)
 bm = bmesh.new()
 for y in (-45, 60):
@@ -223,6 +169,7 @@ if "--presplit" in argv:                                  # debug checkpoint: sa
     bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--presplit") + 1])
     raise SystemExit(0)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "t_split.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "m_split.py")).read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "hidden.py")).read())
 
 # ------------------------------------------------------------------ 5. print plates (<= 4 colours, <= 220 mm)
@@ -246,7 +193,7 @@ T_RED = ("T_Nucleolus", "T_Mitochondria", "T_Granules", "T_Vesicles", "T_Lysosom
 def colour_of(n):
     if n.startswith("Base"):
         return "Black"
-    if n.startswith("Macrophage_Body") or n == "Macro_Dowel_Pins":
+    if n.startswith(("Macrophage_Shell_", "Macrophage_Body")):
         return "Lilac"
     if n.startswith("Macrophage_Cytoplasm"):
         return "Pink"
@@ -283,10 +230,12 @@ def plate_of(n):
         return "A1_Base_Left"
     if n == "Base_Right":
         return "A2_Base_Right"
-    if n.endswith("_L") and (n.startswith(("Macrophage_", "M_"))) or n == "Macro_Dowel_Pins":
-        return "C_Macrophage_Left"
-    if n.endswith("_R") and n.startswith(("Macrophage_", "M_")):
-        return "D_Macrophage_Right"
+    if n.startswith("Macrophage_Shell_Lower"):
+        return "D1_Macrophage_Shell_Lower"
+    if n.startswith("Macrophage_Shell_Upper"):
+        return "D2_Macrophage_Shell_Upper"
+    if n.startswith(("Macrophage_", "M_")):
+        return "C_Macrophage_Core"
     if n.startswith("T_Shell_"):
         return "E2_T_Cell_Shell"
     if n.startswith("T_"):
@@ -404,11 +353,11 @@ PARTS = [  # number, name, object-name predicate, step
     (4, "Plaque", lambda n: n.startswith("Plaque"), 1),
     (5, "Short posts (2)", lambda n: n.startswith("Post_"), 2),
     (6, "Gold base rings + post caps", lambda n: n.startswith(("Collar_BaseRing", "Collar_PostCap")), 2),
-    (7, "Rods - lower parts (2)", lambda n: n.endswith("_Lower"), 2),
+    (7, "Rods - lower parts (2)", lambda n: n.startswith("Rod_") and n.endswith("_Lower"), 2),
     (8, "Rod couplers (2)", lambda n: n.startswith("Rod_Coupler"), 2),
-    (9, "Macrophage - left half", lambda n: n.endswith("_L") and n.startswith(("Macrophage_", "M_")), 3),
-    (10, "Macrophage - right half", lambda n: n.endswith("_R") and n.startswith(("Macrophage_", "M_")), 3),
-    (11, "Macrophage dowel pins (2)", lambda n: n == "Macro_Dowel_Pins", 3),
+    (9, "Macrophage - core (cytoplasm + organelles)", lambda n: n.startswith(("Macrophage_", "M_")) and not n.startswith("Macrophage_Shell_"), 3),
+    (10, "Macrophage - lower shell", lambda n: n.startswith("Macrophage_Shell_Lower"), 3),
+    (11, "Macrophage - upper shell", lambda n: n.startswith("Macrophage_Shell_Upper"), 3),
     (12, "MHC class II", lambda n: n == "MHC_II", 4),
     (13, "Antigenic peptide", lambda n: n == "Antigen_Peptide", 4),
     (14, "B7 (CD80/CD86)", lambda n: n == "B7_CD80_CD86", 4),
@@ -416,7 +365,7 @@ PARTS = [  # number, name, object-name predicate, step
     (16, "TCR", lambda n: n == "TCR", 5),
     (17, "CD4", lambda n: n == "CD4", 5),
     (18, "CD28", lambda n: n == "CD28", 5),
-    (19, "Rods - upper parts (2)", lambda n: n.endswith("_Upper"), 5),
+    (19, "Rods - upper parts (2)", lambda n: n.startswith("Rod_") and n.endswith("_Upper"), 5),
     (20, "Gold entry sleeves (2)", lambda n: n.startswith("Collar_Entry"), 5),
     (21, "Labels (7)", lambda n: n.startswith("Label_") and not n.endswith("_Clip"), 6),
     (22, "Label clips (5)", lambda n: n.endswith("_Clip"), 6),
@@ -580,16 +529,16 @@ ALL = [p[0] for p in PARTS]
 V = Vector
 # exploded overview
 over = {1: V((-45, 0, 0)), 2: V((45, 0, 0)), 3: V((0, -10, 0)), 4: V((0, -70, -6)), 5: V((0, 0, 40)), 6: V((0, 0, 28)),
-        7: V((0, 0, 55)), 8: V((0, 0, 85)), 9: V((-70, 0, 70)), 10: V((10, 0, 70)), 11: V((-35, 0, 70)),
-        12: V((0, 0, 115)), 13: V((0, -20, 135)), 14: V((0, 0, 115)), 15: V((0, 0, 245)), 16: V((-6, 0, 150)),
-        17: V((0, 0, 152)), 18: V((6, 0, 150)), 19: V((0, 0, 180)), 20: V((0, 0, 225)), 21: V((0, -60, 120)),
-        22: V((0, -30, 120)), 23: V((0, -60, 120)), 24: V((0, 0, 180)), 25: V((0, 0, 310))}
+        7: V((0, 0, 55)), 8: V((0, 0, 85)), 9: V((0, 0, 80)), 10: V((0, 0, 20)), 11: V((0, 0, 150)),
+        12: V((0, 0, 215)), 13: V((0, -20, 235)), 14: V((0, 0, 215)), 15: V((0, 0, 410)), 16: V((-6, 0, 290)),
+        17: V((0, 0, 292)), 18: V((6, 0, 290)), 19: V((0, 0, 330)), 20: V((0, 0, 375)), 21: V((0, -60, 120)),
+        22: V((0, -30, 120)), 23: V((0, -60, 120)), 24: V((0, 0, 330)), 25: V((0, 0, 490))}
 # split left/right halves of symmetric parts in the overview
 render_view(os.path.join(OUT, "00_exploded_overview.png"), set(ALL) - {23}, over, set(ALL) - {23, 3})
 STEPS = [
     (1, {1: V((-40, 0, 0)), 2: V((40, 0, 0)), 4: V((0, -55, 0))}, [1, 2, 3, 4]),
     (2, {5: V((0, 0, 55)), 6: V((0, 0, 30)), 7: V((0, 0, 70)), 8: V((0, 0, 105))}, [5, 6, 7, 8]),
-    (3, {9: V((-60, 0, 45)), 10: V((10, 0, 60)), 11: V((-30, 0, 50))}, [9, 10, 11]),
+    (3, {10: V((0, 0, 25)), 9: V((0, 0, 95)), 11: V((0, 0, 175))}, [10, 9, 11]),
     (4, {12: V((0, 0, 45)), 13: V((0, 0, 75)), 14: V((0, 0, 45))}, [12, 13, 14]),
     (5, {24: V((0, 0, 60)), 15: V((0, 0, 125)), 25: V((0, 0, 195)), 16: V((0, 0, 30)), 17: V((0, 0, 32)), 18: V((0, 0, 30)),
          19: V((0, 0, 60)), 20: V((0, 0, 100))},

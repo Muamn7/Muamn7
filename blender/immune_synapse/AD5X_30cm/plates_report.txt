@@ -13,19 +13,21 @@ AD5X plates (height 30 cm, scale 0.8463, clearance 0.25 mm)
      slot 2  TextBlack     1.3 g
      size of the plate's parts together (as assembled): 349 x 119 x 283 mm
      largest single part: Plaque_Plate 127 mm OK
-== C_Macrophage_Left  colours: Lilac (PLA Matte Lilac Purple #AE96D4), Pink (PLA Matte Sakura Pink #E8AFCF), Purple (PLA Basic Purple #5E43B7)
-     slot 1  Lilac        28.5 g
-     slot 2  Pink         18.2 g
-     slot 3  Purple        0.0 g
-     size of the plate's parts together (as assembled): 72 x 99 x 118 mm
-     largest single part: Macrophage_Body_L 118 mm OK
-== D_Macrophage_Right  colours: Lilac (PLA Matte Lilac Purple #AE96D4), Orange (PLA Basic Orange #FF6A13), Pink (PLA Matte Sakura Pink #E8AFCF), Purple (PLA Basic Purple #5E43B7)
-     slot 1  Lilac        97.1 g
-     slot 2  Orange        3.6 g
-     slot 3  Pink        102.7 g
-     slot 4  Purple       20.2 g
-     size of the plate's parts together (as assembled): 149 x 140 x 123 mm
-     largest single part: Macrophage_Body_R 149 mm OK
+== C_Macrophage_Core  colours: Lilac (PLA Matte Lilac Purple #AE96D4), Orange (PLA Basic Orange #FF6A13), Pink (PLA Matte Sakura Pink #E8AFCF), Purple (PLA Basic Purple #5E43B7)
+     slot 1  Lilac        40.2 g
+     slot 2  Orange        3.3 g
+     slot 3  Pink        107.2 g
+     slot 4  Purple       19.9 g
+     size of the plate's parts together (as assembled): 183 x 128 x 108 mm
+     largest single part: Macrophage_Body_Core 183 mm OK
+== D1_Macrophage_Shell_Lower  colours: Lilac (PLA Matte Lilac Purple #AE96D4)
+     slot 1  Lilac        65.5 g
+     size of the plate's parts together (as assembled): 195 x 140 x 48 mm
+     largest single part: Macrophage_Shell_Lower 195 mm OK
+== D2_Macrophage_Shell_Upper  colours: Lilac (PLA Matte Lilac Purple #AE96D4)
+     slot 1  Lilac        56.9 g
+     size of the plate's parts together (as assembled): 210 x 126 x 78 mm
+     largest single part: Macrophage_Shell_Upper 210 mm OK
 == E1_T_Cell_Core  colours: Brown (PLA Basic Brown #9D432C), Mandarin (PLA Matte Mandarin Orange #F99963), Red (PLA Basic Red #C12E1F)
      slot 1  Brown        35.7 g
      slot 2  Mandarin     74.1 g
@@ -53,20 +55,20 @@ AD5X plates (height 30 cm, scale 0.8463, clearance 0.25 mm)
 
 Filament totals (no supports, 2 walls, 5%% cubic infill):
   Black      PLA Matte Charcoal           #000000   288.3 g
-  Lilac      PLA Matte Lilac Purple       #AE96D4   125.6 g
-  Pink       PLA Matte Sakura Pink        #E8AFCF   120.9 g
+  Lilac      PLA Matte Lilac Purple       #AE96D4   162.6 g
+  Pink       PLA Matte Sakura Pink        #E8AFCF   107.2 g
   Pumpkin    PLA Basic Pumpkin Orange     #FF9016    76.0 g
   Mandarin   PLA Matte Mandarin Orange    #F99963    74.1 g
   Gold       PLA Basic Gold               #E4BD68    38.2 g
   Brown      PLA Basic Brown              #9D432C    35.7 g
-  Purple     PLA Basic Purple             #5E43B7    20.2 g
+  Purple     PLA Basic Purple             #5E43B7    19.9 g
   Silver     PLA Basic Silver             #A6A9AA    11.8 g
-  Orange     PLA Basic Orange             #FF6A13     4.0 g
   Red        PLA Basic Red                #C12E1F     3.9 g
+  Orange     PLA Basic Orange             #FF6A13     3.6 g
   Green      PLA Basic Bambu Green        #00AE42     2.6 g
   Blue       PLA Basic Blue               #0A2989     2.1 g
   Yellow     PLA Basic Yellow             #F4EE2A     2.0 g
   Turquoise  PLA Basic Turquoise          #00B1B7     2.0 g
   TextBlack  PLA Basic Black              #000000     1.3 g
   Bronze     PLA Basic Bronze             #847D48     0.9 g
-  TOTAL 810 g
+  TOTAL 832 g

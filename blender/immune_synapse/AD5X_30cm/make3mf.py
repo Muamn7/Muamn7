@@ -61,11 +61,14 @@ def plan(plate, files):
     if plate == "E2_T_Cell_Shell":                    # lower cup rim up, upper cap turned over (rim on the bed)
         for f in files:
             objs.append((info[f][2], [f], "flip" if "Upper" in info[f][2] else None))
-    elif plate in ("C_Macrophage_Left", "D_Macrophage_Right", "E_T_Cell", "E1_T_Cell_Core"):
+    elif plate in ("D1_Macrophage_Shell_Lower", "D2_Macrophage_Shell_Upper"):   # one shell (+ the organelle bits in it)
+        objs.append(("Macrophage_Shell_" + ("Upper" if "Upper" in plate else "Lower"), list(files),
+                     "flip" if "Upper" in plate else None))
+    elif plate in ("C_Macrophage_Left", "D_Macrophage_Right", "E_T_Cell", "E1_T_Cell_Core", "C_Macrophage_Core"):
         loose = by(lambda n: "Dowel_Pins" in n)
         main = [f for f in files if f not in loose]
         title = {"C_Macrophage_Left": "Macrophage_Left_Half", "D_Macrophage_Right": "Macrophage_Right_Half", "E_T_Cell": "Helper_T_Cell",
-                 "E1_T_Cell_Core": "Helper_T_Cell_Core"}[plate]
+                 "E1_T_Cell_Core": "Helper_T_Cell_Core", "C_Macrophage_Core": "Macrophage_Core"}[plate]
         objs.append((title, main, None))
         for f in loose:
             objs.append((info[f][2], [f], None))
@@ -96,6 +99,8 @@ def plan(plate, files):
 
 def pack(sizes):
     """shelf packing of (w, d) footprints on the bed; returns centre xy per item and the plate index"""
+    if len(sizes) == 1:                               # a single part: bed centre (the macrophage cap is 210 mm wide)
+        return [(BED / 2, BED / 2, 0)]
     order = sorted(range(len(sizes)), key=lambda i: -sizes[i][1])
     pos = [None] * len(sizes)
     plate, x, y, shelf_d = 0, MARGIN, MARGIN, 0.0
@@ -178,7 +183,7 @@ def build_plate(plate):
         occ[pl] = occ.get(pl, np.zeros_like(g)) | g
     n_plates = max(p[2] for p in pos) + 1
     for (name, parts, size), p in zip(prepared, pos):
-        if size[0] > BED - 2 * MARGIN + 1 or size[1] > BED - 2 * MARGIN + 1 or size[2] > BED:
+        if size[0] > BED - 2 * 3.0 or size[1] > BED - 2 * 3.0 or size[2] > BED:     # >= 3 mm from the bed edge
             print("  !! %s does not fit: %s" % (name, np.round(size, 1)))
 
     # ---------------------------------------------------------- write the package

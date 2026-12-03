@@ -9,7 +9,7 @@ from scipy.sparse.csgraph import connected_components
 
 H_EPS = 0.45                                              # > the 0.25 mm clearances, < the 0.6 mm the organelles stand proud
 H_MIN_AREA = 5.0                                          # a piece showing less than 5 mm2 (a ~2 mm dot) counts as hidden
-CONTAINER_ONLY = ("Macrophage_Body", "Macrophage_Cytoplasm", "T_Cell_Cytoplasm", "T_Shell_")
+CONTAINER_ONLY = ("Macrophage_Shell_", "Macrophage_Body", "Macrophage_Cytoplasm", "T_Cell_Cytoplasm", "T_Shell_")
 H_GROUPS = (("macrophage", lambda n: n.startswith(("Macrophage_", "M_"))), ("T cell", lambda n: n.startswith("T_")))
 
 
@@ -37,7 +37,7 @@ for n in ("T_Centrioles",):
         kill(hold)
         H_REPORT.append("  %-26s buried -> part deleted, socket filled" % n)
 for gname, pred in H_GROUPS:
-    members = {n: OBJ[n] for n in OBJ if pred(n) and OBJ[n].type == 'MESH'}
+    members = {n: OBJ[n] for n in OBJ if pred(n) and OBJ[n].type == 'MESH' and len(OBJ[n].data.vertices)}
     trees = {}
     for n, o in members.items():
         vs = [v.co for v in o.data.vertices]
