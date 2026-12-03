@@ -219,7 +219,11 @@ for k, isl in enumerate(islands):
 bm.free()
 kill(col)
 
+if "--presplit" in argv:                                  # debug checkpoint: save the state before the T-cell split
+    bpy.ops.wm.save_as_mainfile(filepath=argv[argv.index("--presplit") + 1])
+    raise SystemExit(0)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "t_split.py")).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else ".", "hidden.py")).read())
 
 # ------------------------------------------------------------------ 5. print plates (<= 4 colours, <= 220 mm)
 FIL = {  # slot colour : (filament, hex)
