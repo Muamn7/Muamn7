@@ -77,6 +77,14 @@ AV_HW = 5.3    # half width kept free for a gate avenue (paving + arcades)
 ST_HW = 1.0    # half width of a radial street
 
 MAT = {}       # material registry, filled by make_materials()
+# 3D-print mode: every part is a closed solid, no zero-thickness details,
+# thin poles get a minimum radius (in Blender units).  Set by export_print_stl.py
+PRINT = {"on": False, "min_r": 0.0}
+
+
+def pr(r):
+    """Radius clamped to the minimum printable radius when in print mode."""
+    return max(r, PRINT["min_r"]) if PRINT["on"] else r
 
 
 # --------------------------------------------------------------------------- helpers
@@ -149,7 +157,7 @@ def prism(mb, pts, z0, z1, mat, topmat=None, top=True, bottom=False, tint=None):
     if top:
         f.append(tuple(range(n, 2 * n)))
         m.append(topmat or mat)
-    if bottom:
+    if bottom or PRINT["on"]:
         f.append(tuple(reversed(range(n))))
         m.append(mat)
     mb.add(v, f, m, tint)
@@ -167,9 +175,12 @@ def cyl(mb, cx, cy, z0, h, r, seg=12, mat="brick", r_top=None, topmat=None, tint
     v += [(cx + rt * math.cos(TAU * i / seg), cy + rt * math.sin(TAU * i / seg), z0 + h) for i in range(seg)]
     f = [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)]
     m = [mat] * seg
-    if top:
+    if top or PRINT["on"]:
         f.append(tuple(range(seg, 2 * seg)))
         m.append(topmat or mat)
+    if PRINT["on"]:
+        f.append(tuple(reversed(range(seg))))
+        m.append(mat)
     mb.add(v, f, m, tint)
 
 
@@ -177,6 +188,8 @@ def cone(mb, cx, cy, z0, h, r, seg=12, mat="brick", tint=None):
     v = [(cx + r * math.cos(TAU * i / seg), cy + r * math.sin(TAU * i / seg), z0) for i in range(seg)]
     v.append((cx, cy, z0 + h))
     f = [(i, (i + 1) % seg, seg) for i in range(seg)]
+    if PRINT["on"]:
+        f.append(tuple(reversed(range(seg))))
     mb.add(v, f, mat, tint)
 
 
@@ -200,6 +213,8 @@ def dome(mb, cx, cy, z0, r, hscale=1.0, point=0.0, seg=32, rings=12, mat="gold",
     base = (rings - 1) * seg
     for i in range(seg):
         f.append((base + i, base + (i + 1) % seg, apex))
+    if PRINT["on"]:
+        f.append(tuple(reversed(range(seg))))
     mb.add(v, f, mat, tint)
 
 
@@ -207,6 +222,8 @@ def ring(mb, r0, r1, z0, z1, a0=0.0, a1=TAU, mat="brick", topmat=None, r0t=None,
          seg_len=0.8, caps=True, bottom=False, inner=True, tint=None):
     """Annulus (or annular sector) solid, optional battered faces via r0t / r1t."""
     full = (a1 - a0) >= TAU - 1e-6
+    if PRINT["on"]:
+        bottom, inner = True, inner or r0 > 0.01
     r0t = r0 if r0t is None else r0t
     r1t = r1 if r1t is None else r1t
     n = max(3, int(math.ceil((a1 - a0) * max(r1, r1t) / seg_len)))
@@ -246,6 +263,9 @@ def disc(mb, r, z0, z1, mat, topmat=None, seg_len=0.8, tint=None):
     for i in range(n):
         f.append((n + i, n + (i + 1) % n, c))
         m.append(topmat or mat)
+    if PRINT["on"]:
+        f.append(tuple(reversed(range(n))))
+        m.append(mat)
     mb.add(v, f, m, tint)
 
 
@@ -294,6 +314,8 @@ def rect_merlons(mb, cx, cy, z, sx, sy, rot, size=0.6, mat="brick"):
 
 def arch_panel(mb, cx, cy, phi, w, z0, zs, off=0.03, seg=8, mat="void"):
     """Flat arched opening (dark) on a facade facing direction phi."""
+    if PRINT["on"]:
+        return
     n = (math.cos(phi), math.sin(phi))
     t = (-math.sin(phi), math.cos(phi))
     prof = [(-w / 2, z0), (w / 2, z0), (w / 2, zs)]
@@ -558,6 +580,8 @@ def build_board_and_terrain(coll, T):
     for k in range(L):
         a, b = loop[k], loop[(k + 1) % L]
         f.append((base + k, base + (k + 1) % L, b, a))
+    if PRINT["on"]:
+        f.append(tuple(base + k for k in reversed(range(L))))
     mb.add(v, f, "sand", 0.5)
     mb.build(coll)
 
@@ -569,12 +593,15 @@ def build_board_and_terrain(coll, T):
     box(bb, 0, 0, -4.8, 2 * S + 0.8, 2 * S + 0.8, 1.8, mat="board", bottom=True)
     bb.build(coll)
 
-    fl = MB("Studio_Floor")
-    box(fl, 0, 0, -4.85, 3000, 3000, 0.01, mat="floor")
-    fl.build(coll)
+    if not PRINT["on"]:
+        fl = MB("Studio_Floor")
+        box(fl, 0, 0, -4.85, 3000, 3000, 0.01, mat="floor")
+        fl.build(coll)
 
 
 def strip(mb, poly, width, T, zoff, mat):
+    if PRINT["on"]:      # a 0.07 u road layer is far below printer resolution
+        return
     v, f = [], []
     n = len(poly)
     for k in range(n):
@@ -600,7 +627,7 @@ def build_roads(coll, T):
     box(mb, -140.5, 0, -0.75, 8.0, 3.2, 0.25, mat="wood", tint=0.4)
     for x in (-137.5, -140.5, -143.5):
         for y in (-1.4, 1.4):
-            cyl(mb, x, y, -2.3, 1.85, 0.16, seg=6, mat="wood")
+            cyl(mb, x, y, -2.3, 1.85, pr(0.16), seg=6, mat="wood")
     mb.build(coll)
 
 
@@ -650,6 +677,8 @@ def gate_complex(mb, theta, rc, depth, tower_w, tower_off, tower_h, open_hw, z_s
 
 
 def minaret(mb, x, y, z0, H, r=0.7, cap="gold"):
+    if PRINT["on"]:      # keep the slender upper shaft (0.62 r) above the printable minimum
+        r = max(r, PRINT["min_r"] / 0.62)
     box(mb, x, y, z0, r * 2.9, r * 2.9, H * 0.16, 0, "brick", topmat="roof", tint=0.5)
     z = z0 + H * 0.16
     cyl(mb, x, y, z, H * 0.58, r, seg=16, mat="brick", r_top=r * 0.82, tint=0.5)
@@ -660,7 +689,7 @@ def minaret(mb, x, y, z0, H, r=0.7, cap="gold"):
     cyl(mb, x, y, z, H * 0.17, r * 0.62, seg=16, mat="brick", tint=0.5)
     z += H * 0.17
     dome(mb, x, y, z, r * 0.7, hscale=1.4, point=0.6, seg=16, rings=8, mat=cap)
-    cyl(mb, x, y, z + r * 1.9, 0.7, 0.05, seg=6, mat="gold")
+    cyl(mb, x, y, z + r * 1.2, 1.2, pr(0.05), seg=6, mat="gold")      # finial rod rises from inside the cap
 
 
 def build_walls(coll):
@@ -775,6 +804,8 @@ def court_house(mb, cx, cy, rot, sx, sy, h, cfx, cfy, z0=G, tint=None, offx=0.0,
         f.append((OT + k, OT + k1, IT + k1, IT + k)); m.append(roof_mat)
         f.append((IT + k, IT + k1, IB + k1, IB + k)); m.append("brick")
     f.append((IB, IB + 1, IB + 2, IB + 3)); m.append(court_mat)
+    if PRINT["on"]:
+        f.append((3, 2, 1, 0)); m.append("brick")
     mb.add(v, f, m, tint)
 
 
@@ -860,9 +891,9 @@ def build_palace(coll):
                    off=0.02, seg=6)
     gd = MB("Golden_Dome")
     dome(gd, cx, cy, Z0 + 8.8, 4.6, hscale=1.12, point=0.3, seg=48, rings=16, mat="gold")
-    cyl(gd, cx, cy, Z0 + 8.8 + 4.6 * 1.42 - 0.1, 0.5, 0.25, seg=12, mat="gold")
+    cyl(gd, cx, cy, Z0 + 8.8 + 4.6 * 1.42 - 0.1, 0.5, pr(0.25), seg=12, mat="gold")
     blob(gd, cx, cy, Z0 + 8.8 + 4.6 * 1.42 + 0.65, 0.35, 0.35, 0.35, "gold", rough=0.0, sub=2)
-    cyl(gd, cx, cy, Z0 + 8.8 + 4.6 * 1.42 + 0.9, 1.2, 0.06, seg=6, mat="gold")
+    cyl(gd, cx, cy, Z0 + 8.8 + 4.6 * 1.42 + 0.9, 1.2, pr(0.06), seg=6, mat="gold")
     gd.build(coll, smooth=True)
     # corner towers
     for sx in (-1, 1):
@@ -935,8 +966,8 @@ def build_mosque(coll):
     mb.build(coll)
     bd = MB("Blue_Dome")
     dome(bd, cx, -21.25, Z0 + 5.4, 2.9, hscale=1.1, point=0.25, seg=40, rings=14, mat="blue")
-    cyl(bd, cx, -21.25, Z0 + 5.4 + 2.9 * 1.35 - 0.1, 0.35, 0.16, seg=10, mat="gold")
-    cyl(bd, cx, -21.25, Z0 + 5.4 + 2.9 * 1.35 + 0.25, 0.9, 0.05, seg=6, mat="gold")
+    cyl(bd, cx, -21.25, Z0 + 5.4 + 2.9 * 1.35 - 0.1, 0.35, pr(0.16), seg=10, mat="gold")
+    cyl(bd, cx, -21.25, Z0 + 5.4 + 2.9 * 1.35 + 0.25, 0.9, pr(0.05), seg=6, mat="gold")
     bd.build(coll, smooth=True)
 
 
@@ -954,6 +985,16 @@ def build_court_buildings(coll):
 
 # --------------------------------------------------------------------------- vegetation
 def tree_round(fol, trk, x, y, z, s=1.0, leaf=None):
+    if PRINT["on"]:      # canopy as a half-buried mound: self-supporting, no hair-thin trunk
+        leaf = leaf or "leaf1"
+        r = 0.95 * s
+        blob(fol, x, y, z + 0.4 * r, r, r, r * 0.9, leaf)
+        for _ in range(random.randint(1, 2)):
+            a = random.uniform(0, TAU)
+            d = r * random.uniform(0.35, 0.6)
+            rr = r * random.uniform(0.55, 0.8)
+            blob(fol, x + d * math.cos(a), y + d * math.sin(a), z + 0.45 * rr, rr, rr, rr * 0.9, leaf)
+        return
     h_tr = 0.75 * s
     cyl(trk, x, y, z, h_tr + 0.4 * s, 0.13 * s, seg=5, mat="trunk", r_top=0.08 * s)
     leaf = leaf or random.choice(("leaf1", "leaf2", "leaf3"))
@@ -982,11 +1023,16 @@ def palm(fol, trk, x, y, z, s=1.0):
     pts = [(x + math.cos(la) * lean * (i / segs) ** 2, y + math.sin(la) * lean * (i / segs) ** 2,
             z + H * i / segs) for i in range(segs + 1)]
     for i in range(segs):
-        r0 = 0.16 * s * (1 - 0.35 * i / segs)
+        r0 = pr(0.16 * s * (1 - 0.35 * i / segs))
         cyl(trk, pts[i][0], pts[i][1], pts[i][2], H / segs + 0.05, r0, seg=6, mat="trunk",
             r_top=r0 * 0.92, top=False)
     tx, ty, tz = pts[-1]
     blob(fol, tx, ty, tz, 0.28 * s, 0.28 * s, 0.25 * s, "palm", sub=1)
+    if PRINT["on"]:      # fronds are zero-thickness: replace by a solid crown
+        cyl(fol, tx, ty, tz - 0.75 * s, 0.9 * s, pr(0.12 * s), seg=10, mat="palm",
+            r_top=0.95 * s)      # 45-degree inverted cone: crown prints without supports
+        blob(fol, tx, ty, tz + 0.25 * s, 1.0 * s, 1.0 * s, 0.4 * s, "palm", sub=2, rough=0.35)
+        return
     nf = random.randint(9, 12)
     t = random.random()
     off = random.uniform(0, TAU)
@@ -1125,9 +1171,10 @@ def build_boat(coll, T):
     hull = [T2(-2.4, 0), T2(-1.6, -0.75), T2(1.6, -0.75), T2(2.6, 0), T2(1.6, 0.75), T2(-1.6, 0.75)]
     prism(mb, hull, -1.05, -0.45, "wood", tint=0.5, bottom=True)
     mx, my = T2(0.3, 0)
-    cyl(mb, mx, my, -0.45, 4.2, 0.07, seg=6, mat="wood")
+    cyl(mb, mx, my, -0.45, 4.2, pr(0.07), seg=6, mat="wood")
     sail = [(*T2(0.35, 0.0), -0.2), (*T2(0.35, 0.0), 3.6), (*T2(2.3, 0.0), 0.0)]
-    mb.add(sail, [(0, 1, 2)], "roof", 0.9)
+    if not PRINT["on"]:
+        mb.add(sail, [(0, 1, 2)], "roof", 0.9)
     mb.build(coll)
 
 
