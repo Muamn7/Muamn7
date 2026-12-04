@@ -10,12 +10,18 @@ from scipy.spatial import ConvexHull
 from skimage import measure
 
 M_WALL, M_CLR, M_H = 3.5, 0.25, 0.6
+M_IN_GAP = 2.0      # the core stays this far inside the cytoplasm (the membrane, its bumps and arms all go to the shell)
+M_OPEN = 12.0       # anything of the core thinner than 2 x this (lobes, the roots of the pseudopodia) is cut off
+M_CLOSE = 14.0      # dents narrower than 2 x this are filled (the core may then reach into the membrane: coloured as cytoplasm)
+M_SMOOTH = 3.0      # gaussian smoothing of the core surface, mm
 m_names = [n for n in OBJ if n.startswith(("Macrophage_", "M_"))]
 m_coll = OBJ["Macrophage_Body"].users_collection[0]
-for n in ("M_Inclusions",):                               # sat in the membrane: the shell is solid there now
+for n in ("M_Inclusions",):                               # sat in the membrane: their sockets are filled, the shell is solid
     if n in OBJ:
-        kill(OBJ.pop(n))
+        inc = OBJ.pop(n)
         m_names.remove(n)
+        sboolean(OBJ["Macrophage_Body"], inc, 'UNION', "inclusion sockets")
+        kill(inc)
 
 # --- voxel grid + inside mask (ray parity per part, OR of all parts so organelle sockets count as solid)
 allv = np.vstack([np.array([v.co[:] for v in OBJ[n].data.vertices]) for n in m_names])
@@ -24,6 +30,7 @@ G1 = allv.max(0) + 3 * M_H + 2.0
 NX, NY, NZ = [int(math.ceil((G1[k] - G0[k]) / M_H)) + 1 for k in range(3)]
 gx, gy, gz = [G0[k] + np.arange(n_) * M_H for k, n_ in enumerate((NX, NY, NZ))]
 MASK = np.zeros((NX, NY, NZ), bool)
+MASK_IN = np.zeros((NX, NY, NZ), bool)                    # cytoplasm + organelles only (no membrane)
 for n in m_names:
     o = OBJ[n]
     tr = BVHTree.FromObject(o, dg())
@@ -45,6 +52,8 @@ for n in m_names:
             for a_, b_ in zip(hits[0::2], hits[1::2]):
                 k0_, k1_ = np.searchsorted(gz, a_), np.searchsorted(gz, b_)
                 MASK[i, j, k0_:k1_] = True
+                if n != "Macrophage_Body":
+                    MASK_IN[i, j, k0_:k1_] = True
 
 # --- envelope: the cut-away opening (floor + back wall + left wall, inside the clamp ellipsoid) filled up to the
 # convex hull, so the wall thickness is measured from the real outer membrane, not from the cut faces
@@ -79,14 +88,42 @@ from scipy.spatial import Delaunay
 inh = Delaunay(bodyv[hull.vertices]).find_simplex(pts) >= 0
 ENV = MASK.copy()
 ENV[idx[0][inh], idx[1][inh], idx[2][inh]] = True
+MASK_IN[idx[0][inh], idx[1][inh], idx[2][inh]] = True
 del XX, YY, ZZ, R
 
-# --- signed field f = wall - depth (core where f < 0), smoothed, then made drop-in about Z0
+# --- smooth core like the T cell's: inside the cytoplasm (>= M_IN_GAP) and >= M_WALL below the outer membrane,
+# opened with a ball of radius M_OPEN (no lobes, no bumps, no pseudopod roots), smoothed; then made drop-in about Z0
 # close the hair-line gaps between organelles and their sockets (they would read as 'outside' and carve the core)
 ball = np.linalg.norm(np.indices((7, 7, 7)) - 3, axis=0) <= 3
 ENV = ndimage.binary_closing(ENV, structure=ball) | ENV
-depth = ndimage.distance_transform_edt(ENV) * M_H
-F = ndimage.gaussian_filter(M_WALL - depth, 1.0)
+MASK_IN = ndimage.binary_closing(MASK_IN, structure=ball) | MASK_IN
+rb = int(round(4.0 / M_H))                                # narrow sockets (receptor pegs) do not dent the core: closed for the
+bb = np.linalg.norm(np.indices((2 * rb + 1,) * 3) - rb, axis=0) <= rb    # wall measure; the core still keeps the hole
+depth = ndimage.distance_transform_edt(ndimage.binary_closing(np.pad(ENV, rb), structure=bb)[rb:-rb, rb:-rb, rb:-rb]
+                                       | ENV) * M_H
+C0 = (depth >= M_WALL) & (ndimage.distance_transform_edt(MASK_IN) * M_H >= M_IN_GAP)
+del MASK_IN
+
+
+def sdist(m):                                             # signed distance, < 0 inside
+    return ndimage.distance_transform_edt(~m) * M_H - ndimage.distance_transform_edt(m) * M_H
+
+
+er = ndimage.distance_transform_edt(C0) * M_H > M_OPEN    # morphological opening (exact euclidean ball)
+OPN = (ndimage.distance_transform_edt(~er) * M_H <= M_OPEN) & C0
+del er
+lab_, nlab = ndimage.label(OPN)
+if nlab > 1:                                              # one piece only
+    cnt = np.bincount(lab_.ravel()); cnt[0] = 0
+    OPN = lab_ == int(np.argmax(cnt))
+del lab_
+dil = ndimage.distance_transform_edt(~OPN) * M_H <= M_CLOSE  # morphological closing: no dents, no craters
+OPN = ndimage.distance_transform_edt(dil) * M_H > M_CLOSE
+del dil
+LIM = depth >= M_WALL                                     # never closer than the wall to the outer membrane
+F = np.maximum(ndimage.gaussian_filter(sdist(OPN), M_SMOOTH / M_H),     # the limit is smoothed too: no texture
+               ndimage.gaussian_filter(sdist(LIM), M_SMOOTH / M_H) + 0.5)
+del OPN, C0, LIM
 area = (F < 0).sum(axis=(0, 1))
 K0 = int(np.argmax(area))
 for k in range(K0 - 1, -1, -1):
@@ -185,12 +222,17 @@ for side, (lo, hi) in (("Lower", (BB0[2], M_Z0)), ("Upper", (M_Z0, BB1[2]))):
             continue
         OBJ[h.name] = h
     kill(cut)
+old_me = OBJ["Macrophage_Cytoplasm"].data                 # the core's cytoplasm = membrane + cytoplasm inside the core
+mcell.data.materials.clear()
+for mt in old_me.materials:
+    mcell.data.materials.append(mt)
+for pl in mcell.data.polygons:
+    pl.material_index = 0
+OBJ["Macrophage_Cytoplasm"].data = mcell.data
 kill(mcell)
-# --- core: every part trimmed to the core shape (the membrane where it is thicker than the wall stays lilac in the core)
-mb = OBJ.pop("Macrophage_Body")
-mb.name = mb.data.name = "Macrophage_Body_Core"
-OBJ[mb.name] = mb
-m_names[m_names.index("Macrophage_Body")] = mb.name
+# --- core: every part trimmed to the smooth core shape (membrane where the core reaches into it: pink, part of the cytoplasm)
+kill(OBJ.pop("Macrophage_Body"))
+m_names.remove("Macrophage_Body")
 for n in m_names:
     o = OBJ[n]
     sboolean(o, m_core, 'INTERSECT', "core")

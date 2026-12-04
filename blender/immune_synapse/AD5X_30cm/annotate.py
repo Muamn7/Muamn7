@@ -9,7 +9,7 @@ PARTS = [
     (1, "Base - left half", "A1", "Black"), (2, "Base - right half", "A2", "Black"), (3, "Base dowel pins x2", "A1", "Black"),
     (4, "Plaque", "B", "Gold + Black"), (5, "Short posts x2", "G", "Silver"), (6, "Gold rings + post caps", "B", "Gold"),
     (7, "Rods, lower parts x2", "G", "Silver"), (8, "Rod couplers x2", "B", "Gold"),
-    (9, "Macrophage core (inside)", "C", "Lilac/Pink/Purple/Orange"), (10, "Macrophage shell - lower", "D1", "Lilac"),
+    (9, "Macrophage core (inside, smooth)", "C", "Pink/Purple/Orange"), (10, "Macrophage shell - lower", "D1", "Lilac"),
     (11, "Macrophage shell - upper", "D2", "Lilac"), (12, "MHC class II", "F", "Green"), (13, "Antigenic peptide", "F", "Orange"),
     (14, "B7 (CD80/CD86)", "G", "Turquoise"), (15, "T cell core (inside)", "E1", "Mandarin/Brown/Red"), (16, "TCR", "F", "Blue"),
     (17, "CD4", "F", "Red"), (18, "CD28", "G", "Yellow"), (19, "Rods, upper parts x2", "G", "Silver"),
