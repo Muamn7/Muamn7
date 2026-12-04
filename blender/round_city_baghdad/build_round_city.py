@@ -79,7 +79,7 @@ ST_HW = 1.0    # half width of a radial street
 MAT = {}       # material registry, filled by make_materials()
 # 3D-print mode: every part is a closed solid, no zero-thickness details,
 # thin poles get a minimum radius (in Blender units).  Set by export_print_stl.py
-PRINT = {"on": False, "min_r": 0.0}
+PRINT = {"on": False, "min_r": 0.0, "split_r": None}   # split_r: radius of the centre-piece cut
 
 
 def pr(r):
@@ -113,7 +113,7 @@ class MB:
 
     def __init__(self, name):
         self.name = name
-        self.v, self.f, self.mi, self.tint = [], [], [], []
+        self.v, self.f, self.mi, self.tint, self.prmin = [], [], [], [], []
         self.mats = {}
 
     def mat_index(self, key):
@@ -127,10 +127,12 @@ class MB:
         if tint is None:
             tint = random.random()
         mats = [mat] * len(faces) if isinstance(mat, str) else mat
+        rmin = min(math.hypot(p[0], p[1]) for p in verts)     # innermost point of this part
         for f, m in zip(faces, mats):
             self.f.append(tuple(i + o for i in f))
             self.mi.append(self.mat_index(m))
             self.tint.append(tint)
+            self.prmin.append(rmin)
 
     def build(self, coll, smooth=False):
         me = bpy.data.meshes.new(self.name)
@@ -140,6 +142,8 @@ class MB:
         me.polygons.foreach_set("material_index", self.mi)
         att = me.attributes.new("tint", "FLOAT", "FACE")
         att.data.foreach_set("value", self.tint)
+        att = me.attributes.new("part_rmin", "FLOAT", "FACE")
+        att.data.foreach_set("value", self.prmin)
         if smooth:
             me.shade_smooth()
         me.update()
@@ -634,7 +638,11 @@ def build_roads(coll, T):
 # --------------------------------------------------------------------------- city platform & ground
 def build_ground(coll):
     mb = MB("City_Ground")
-    disc(mb, R_PLATFORM, -0.5, G, "brick", topmat="earth", tint=0.5)
+    if PRINT["split_r"]:     # two parts so the centre piece separates cleanly
+        disc(mb, PRINT["split_r"], -0.5, G, "brick", topmat="earth", tint=0.5)
+        ring(mb, PRINT["split_r"], R_PLATFORM, -0.5, G, mat="brick", topmat="earth", tint=0.5)
+    else:
+        disc(mb, R_PLATFORM, -0.5, G, "brick", topmat="earth", tint=0.5)
     ring(mb, R_MOAT[0], R_MOAT[1], -0.5, -0.15, mat="court", inner=False, tint=0.2)   # dry moat / ditch
     ring(mb, R_MOAT[1], R_KERB, -0.5, G, mat="brick", topmat="roof", tint=0.5)
     # central court paving, green ring, garden path, ring road, intervallum street
@@ -761,8 +769,10 @@ def build_avenues(coll):
     for a in AXES.values():
         c, s = math.cos(a), math.sin(a)
         rot = a + HALF_PI
-        rm = 0.5 * (r_a + r_b)
-        box(mb, rm * c, rm * s, G, 6.0, r_b - r_a, 0.09, rot, "pave", tint=0.6)
+        cuts = [r_a, PRINT["split_r"], r_b] if PRINT["split_r"] else [r_a, r_b]
+        for q0, q1 in zip(cuts[:-1], cuts[1:]):
+            rm = 0.5 * (q0 + q1)
+            box(mb, rm * c, rm * s, G, 6.0, q1 - q0, 0.09, rot, "pave", tint=0.6)
         for sgn in (-1, 1):
             for (s0, s1) in segs:
                 L = s1 - s0
