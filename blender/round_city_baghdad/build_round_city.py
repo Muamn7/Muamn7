@@ -654,9 +654,9 @@ def build_ground(coll):
     ring(mb, R_WALL[1], R_FASIL_WALL[0], G, G + 0.03, mat="street", tint=0.2)
     # causeways over the moat
     for a in AXES.values():
-        rc = 0.5 * (R_FASIL_WALL[1] + R_KERB)
+        rc = 0.5 * (R_FASIL_WALL[1] - 0.2 + R_KERB - 0.05)     # ends flush with the kerb edge
         x, y = polar(rc, a)
-        box(mb, x, y, -0.2, 4.6, R_KERB - R_FASIL_WALL[1] + 0.4, G + 0.25, a + HALF_PI, "brick",
+        box(mb, x, y, -0.2, 4.6, R_KERB - 0.05 - R_FASIL_WALL[1] + 0.2, G + 0.25, a + HALF_PI, "brick",
             topmat="pave", tint=0.5)
     mb.build(coll)
 
@@ -697,7 +697,7 @@ def minaret(mb, x, y, z0, H, r=0.7, cap="gold"):
     cyl(mb, x, y, z, H * 0.17, r * 0.62, seg=16, mat="brick", tint=0.5)
     z += H * 0.17
     dome(mb, x, y, z, r * 0.7, hscale=1.4, point=0.6, seg=16, rings=8, mat=cap)
-    cyl(mb, x, y, z + r * 1.2, 1.2, pr(0.05), seg=6, mat="gold")      # finial rod rises from inside the cap
+    cyl(mb, x, y, z + r * 0.6, 1.8, pr(0.05), seg=6, mat="gold")      # finial rod rises from inside the cap
 
 
 def build_walls(coll):
