@@ -132,15 +132,16 @@ prep = keep
 # plates: ONE colour per plate (all the green pieces of both cells together, all the red ...). A piece made of two
 # colours (mitochondrion + cristae, nucleus + nucleolus, phagosome + its core) goes with its main colour (slot 1).
 main_col = [o[1][0][0][0] for o in prep]
-bins = [sorted(set(main_col), key=lambda c: ["Orange", "Green", "Mandarin", "Yellow"].index(c))]  # one plate, 4 slots
+BINS = (["Orange", "Green", "Mandarin", "Yellow"], ["Chocolate", "Magenta", "Plum", "Red"])
+bins = [list(b) for b in BINS if any(c in main_col for c in b)]  # two plates, 4 slots each
 for i, o in enumerate(prep):
     for q in o[1]:
-        b_ = bins[0]
+        b_ = next(b for b in bins if main_col[i] in b)
         if q[0][0] not in b_:
             b_.append(q[0][0])
 plates = []                                               # (colour list, [(obj index, cx, cy)])
 for b in bins:
-    objs = list(range(len(prep)))
+    objs = [i for i in range(len(prep)) if main_col[i] in b]
     order = sorted(objs, key=lambda i: -prep[i][3][1])
     cur, x, y, shelf = [], MARGIN, MARGIN, 0.0
     for i in order:

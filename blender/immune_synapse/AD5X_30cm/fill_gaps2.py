@@ -1,0 +1,195 @@
+"""Fill pieces for EVERY empty socket of a macrophage core printed in pink where only the cytoplasm, nucleus, Golgi
+and rough ER came out (slot-1 parts missing; the small slot-3 parts - phagosome core, MVB, dense lysosomes,
+granules - failed because they sat on the missing parts). Per socket: rays straight down from the cut face through
+all missing organelles give a height-field PLUG (flat top flush with the face, slides in). Where the top layer of a
+column belongs to an inner organelle (phagosome core, vesicles in the MVB) that layer becomes its own piece in its
+colour, set into the host piece. Organelles standing >= 2.5 mm out of the face also get their TOP as a 2nd piece.
+Usage: blender python -> gap_out/*.stl + manifest.json"""
+import os, sys, json, numpy as np
+os.environ["PLATE"] = "C_Macrophage_Core"
+src = open("sep_core.py").read()
+src = src[:src.index("pieces = []")]
+src = src.replace('OUTD = os.path.join("sep_out", PLATE)', 'OUTD = "gap_out"')
+PRINTED = ("M_Nucleus", "M_Golgi", "M_Rough_ER")
+src = src.replace('for fn_ in sorted(os.listdir(d)):',
+                  'for fn_ in [f for f in sorted(os.listdir(d)) if f.split("__")[1][:-4] not in %r]:' % (PRINTED,))
+exec(src)
+from mathutils.bvhtree import BVHTree
+from PIL import Image, ImageDraw
+from scipy import ndimage
+from skimage.measure import marching_cubes
+
+S, CLR, MINA, TOPH = 0.08, 0.10, 4.0, 2.5
+names = [n for n in sorted(parts) if n != CY]
+# one BVH over all missing organelles, triangle -> organelle id
+VV, TT, TID, off = [], [], [], 0
+for k, n in enumerate(names):
+    me = parts[n].data
+    V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", V); V = V.reshape(-1, 3)
+    me.calc_loop_triangles()
+    T = np.empty(len(me.loop_triangles) * 3, np.int64); me.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3)
+    VV.append(V); TT.append(T + off); TID.append(np.full(len(T), k)); off += len(V)
+VV, TT, TID = np.vstack(VV), np.vstack(TT), np.concatenate(TID)
+BVH = BVHTree.FromPolygons(VV.tolist(), TT.tolist(), epsilon=0.0)
+
+
+def column(p, n):
+    """-> (top organelle id, depth where it ends, total depth) or None if p is not inside a missing organelle"""
+    d = -n
+    t, top, dtop = 0.0, None, 0.0
+    q = p.copy()
+    for _ in range(12):
+        loc, nor, idx, dist = BVH.ray_cast(q.tolist(), d.tolist(), 40.0)
+        if loc is None:
+            break
+        exiting = float(np.dot(nor, d)) > 0
+        if not exiting and not (top is not None and dist < 0.06):
+            break                                         # air gap -> cytoplasm below: column ends
+        t += dist
+        if exiting and top is None:
+            top, dtop = TID[idx], t
+        elif top is None:                                 # started outside everything
+            return None
+        q = np.array(loc) + d * 0.01
+        t += 0.01
+    if top is None:
+        return None
+    return top, dtop, t - 0.01
+
+
+def write_np(V, F, path):
+    import struct
+    T = V[F].astype("<f4")
+    nrm = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+    rec = np.zeros(len(F), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    rec["n"], rec["v"] = nrm, T
+    with open(path, "wb") as fh:
+        fh.write(b"immune synapse gap fill".ljust(80, b" ")); fh.write(struct.pack("<I", len(F))); fh.write(rec.tobytes())
+
+
+def mc(F, lo, w, U, W, n, org):
+    F = np.pad(F, 1, constant_values=-1.0)
+    verts, faces, _, _ = marching_cubes(F.astype(np.float32), 0.0)
+    verts -= 1
+    P = org + np.outer(lo[0] + verts[:, 0] * S, U) + np.outer(lo[1] + verts[:, 1] * S, W) - np.outer(w[0] + verts[:, 2] * S, n)
+    tri = P[faces]
+    if np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum() < 0:
+        faces = faces[:, ::-1]
+    return P, faces
+
+
+def smooth_in(D, M):
+    return np.where(M, ndimage.gaussian_filter(np.where(M, D, 0), 1.0) / np.maximum(ndimage.gaussian_filter(M * 1.0, 1.0), 1e-6), 0)
+
+
+# open sockets: islands of (missing organelle) n cut-away, on their main cut plane
+socks = []
+for on in names:
+    vis = dup(parts[on], on + "_vis")
+    if not sboolean(vis, RC, 'INTERSECT', "visible part") or not len(vis.data.polygons):
+        kill(vis); continue
+    for isl in islands(vis):
+        fn, fc, fa = arrays(isl)
+        best = (0.0, None, None)
+        for pi, (n, dd) in enumerate(PL):
+            sel = (fn @ n < -0.99) & (np.abs(fc @ n - dd) < 0.02)
+            if fa[sel].sum() > best[0]:
+                best = (fa[sel].sum(), pi, sel)
+        V = np.array([v.co[:] for v in isl.data.vertices])
+        if best[1] is None or best[0] < MINA:
+            print("GAP skip", on, round(best[0], 1)); kill(isl); continue
+        n, dd = PL[best[1]]
+        socks.append(dict(org=on, isl=isl, plane=best[1], area=best[0], V=V, h=float((V @ n - dd).max())))
+    kill(vis)
+socks.sort(key=lambda s: -s["area"])
+os.makedirs("gap_out", exist_ok=True)
+man = {"plate": "C_Macrophage_Core", "cytoplasm": [], "pieces": []}
+done = []                                                 # (plane, mask world points) already filled
+num = 0
+for s in socks:
+    n, dd = PL[s["plane"]]
+    c = s["V"].mean(0); c = c - n * (c @ n - dd)
+    if any(pl == s["plane"] and np.min(np.linalg.norm(P - c, axis=1)) < 0.2 for pl, P in done):
+        continue
+    a = np.cross(n, [0, 0, 1.0]) if abs(n[2]) < 0.9 else np.cross(n, [1.0, 0, 0])
+    U = a / np.linalg.norm(a); W = np.cross(n, U)
+    P2 = np.c_[s["V"] @ U, s["V"] @ W]
+    lo, hi = P2.min(0) - 2.0, P2.max(0) + 2.0
+    nx, ny = (np.ceil((hi - lo) / S)).astype(int) + 1
+    org = n * dd
+    TOP = np.full((nx, ny), -1); DT = np.zeros((nx, ny)); DA = np.zeros((nx, ny))
+    for ix in range(nx):
+        for iy in range(ny):
+            p = org + U * (lo[0] + ix * S) + W * (lo[1] + iy * S) - n * 0.003
+            r = column(p, n)
+            if r:
+                TOP[ix, iy], DT[ix, iy], DA[ix, iy] = r
+    M = TOP >= 0
+    lab, nl = ndimage.label(M)
+    Vp = s["V"][np.abs(s["V"] @ n - dd) < 0.05]
+    pix = np.clip(np.round((np.c_[Vp @ U, Vp @ W] - lo) / S).astype(int), 0, [nx - 1, ny - 1])
+    ks = set(lab[pix[:, 0], pix[:, 1]].tolist()) - {0}
+    if not ks:
+        print("GAP no column", s["org"]); continue
+    Mf = ndimage.binary_fill_holes(np.isin(lab, list(ks)))   # + what lies inside the opening (a core in its shell)
+    ks |= set(np.unique(lab[Mf]).tolist()) - {0}
+    k0 = list(ks)
+    M = np.isin(lab, k0)
+    area = M.sum() * S * S
+    if area < MINA:
+        continue
+    num += 1
+    DA = smooth_in(DA, M)
+    SD = (ndimage.distance_transform_edt(M) - ndimage.distance_transform_edt(~M)) * S
+    nz = int(np.ceil((DA.max() + 0.5) / S)) + 3
+    w = (np.arange(nz) - 2) * S
+    Fall = np.minimum(np.minimum((DA - CLR)[:, :, None] - w, w + 1e-4), (SD - CLR)[:, :, None])
+    host = np.bincount(TOP[M]).argmax()                   # the organelle most of the opening belongs to
+    Fin = np.full(Fall.shape, -1.0)
+    pieces_here = []
+    for k in np.unique(TOP[M]):
+        if k == host:
+            continue
+        Mk = M & (TOP == k)
+        if Mk.sum() * S * S < 1.5:                        # crumbs of an inner organelle: part of the host piece
+            continue
+        Dk = smooth_in(DT, Mk)
+        SDk = (ndimage.distance_transform_edt(Mk) - ndimage.distance_transform_edt(~Mk)) * S
+        Fk = np.minimum(np.minimum(Dk[:, :, None] - w, w + 1e-4), SDk[:, :, None])
+        Fin = np.maximum(Fin, Fk)
+        Fp = np.minimum(Fall, np.minimum(Fk, (SDk - CLR / 2)[:, :, None]))
+        pieces_here.append((names[k], Fp, Dk.max()))
+    Fhost = np.minimum(Fall, -Fin)
+    base = "%02d_%s" % (num, names[host][2:])
+    cen = (org + U * (lo[0] + np.nonzero(M)[0].mean() * S) + W * (lo[1] + np.nonzero(M)[1].mean() * S)).tolist()
+    Pw = np.array([org + U * (lo[0] + i * S) + W * (lo[1] + j * S) for i, j in zip(*np.nonzero(M))])
+    done.append((s["plane"], Pw[::7]))
+    V_, F_ = mc(Fhost, lo, w, U, W, n, org)
+    write_np(V_, F_, "gap_out/%s_plug.stl" % base)
+    man["pieces"].append({"file": base + "_plug.stl", "organelle": names[host], "group": len(man["pieces"]),
+                          "normal": n.tolist(), "thin": True, "vol": 0, "height": round(float(DA.max()), 2), "hole": num,
+                          "kind": "plug", "centre": cen})
+    msg = "GAP %s opening %.1f mm2 depth %.1f" % (base, area, DA.max())
+    for nm, Fp, dk in pieces_here:
+        V_, F_ = mc(Fp, lo, w, U, W, n, org)
+        fnm = "%02d_%s_inner_%s.stl" % (num, names[host][2:], nm[2:])
+        write_np(V_, F_, "gap_out/" + fnm)
+        man["pieces"].append({"file": fnm, "organelle": nm, "group": len(man["pieces"]), "normal": n.tolist(), "thin": True,
+                              "vol": 0, "height": round(float(dk), 2), "hole": num, "kind": "inner", "centre": cen})
+        msg += " + inner %s (%.1f deep)" % (nm[2:], dk)
+    # tops: every socket island of this hole that stands up out of the face
+    for t in socks:
+        if t["plane"] != s["plane"] or t["h"] < TOPH:
+            continue
+        ct = t["V"].mean(0); ct = ct - n * (ct @ n - dd)
+        if np.min(np.linalg.norm(Pw - ct, axis=1)) < 0.3:
+            me = t["isl"].data; me.calc_loop_triangles()
+            Vt = np.array([v.co[:] for v in me.vertices]); Ft = np.array([x.vertices[:] for x in me.loop_triangles])
+            fnm = "%02d_%s_top.stl" % (num, t["org"][2:])
+            write_np(Vt, Ft, "gap_out/" + fnm)
+            man["pieces"].append({"file": fnm, "organelle": t["org"], "group": len(man["pieces"]), "normal": n.tolist(),
+                                  "thin": False, "vol": 0, "height": round(t["h"], 2), "hole": num, "kind": "top", "centre": cen})
+            msg += " + top %s (%.1f)" % (t["org"][2:], t["h"])
+    print(msg)
+json.dump(man, open("gap_out/manifest.json", "w"), indent=1)

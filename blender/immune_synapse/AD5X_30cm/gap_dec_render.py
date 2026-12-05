@@ -1,8 +1,8 @@
 import bpy, sys, os, math, struct, json, numpy as np
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view
-HEX = {"Pink": "E8AFCF", "Green": "00AE42", "Orange": "FF6A13", "Mandarin": "F99963", "Yellow": "F4EE2A"}
-COL = {"M_Lysosome": "Green", "M_Mitochondria": "Orange", "M_Phagosome": "Mandarin", "M_Vesicles": "Yellow"}
+HEX = {"Pink": "E8AFCF", "Green": "00AE42", "Orange": "FF6A13", "Mandarin": "F99963", "Yellow": "F4EE2A", "Chocolate": "4D3324", "Magenta": "EC008C", "Plum": "950051", "Red": "C12E1F"}
+COL = {"M_Lysosome": "Green", "M_Mitochondria": "Orange", "M_Phagosome": "Mandarin", "M_Vesicles": "Yellow", "M_Phagosome_core": "Chocolate", "M_Vesicles_MVB": "Magenta", "M_Lysosomes_dense": "Plum", "M_Granules": "Red"}
 sc = bpy.context.scene
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 def lin(h):
@@ -37,9 +37,9 @@ for p in man["pieces"]:
         save(ob, "gap_out/" + p["file"])
         print("DEC", p["file"], nt, "->", len(ob.data.polygons))
     mat(ob, COL[p["organelle"]]); pcs.append((p, ob))
-for f in sorted(os.listdir("dbg_out/c_noslot1b")):
+for f in sorted(os.listdir("dbg_out/c_userprint")):
     if f.endswith(".stl"):
-        mat(load("dbg_out/c_noslot1b/" + f), "Pink")
+        mat(load("dbg_out/c_userprint/" + f), "Pink")
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (0.85, 0.85, 0.83, 1)
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (0.4, 0.1, -0.3); sun.data.energy = 3.5
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
@@ -54,6 +54,7 @@ bpy.context.view_layer.update()
 labels = {}
 for p, ob in pcs:
     c = world_to_camera_view(sc, cam, Vector(p["centre"]))
+    labels.setdefault(p["hole"], None) or None
     labels[p["hole"]] = (c.x * 1200, (1 - c.y) * 933)
 json.dump(labels, open("gap_out/labels.json", "w"))
 bpy.ops.render.render(write_still=True)
