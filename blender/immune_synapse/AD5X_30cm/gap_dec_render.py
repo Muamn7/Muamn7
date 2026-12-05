@@ -37,9 +37,9 @@ for p in man["pieces"]:
         save(ob, "gap_out/" + p["file"])
         print("DEC", p["file"], nt, "->", len(ob.data.polygons))
     mat(ob, COL[p["organelle"]]); pcs.append((p, ob))
-for f in sorted(os.listdir("dbg_out/c_userprint")):
+for f in sorted(os.listdir("dbg_out/c_userprint2")):
     if f.endswith(".stl"):
-        mat(load("dbg_out/c_userprint/" + f), "Pink")
+        mat(load("dbg_out/c_userprint2/" + f), "Pink")
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (0.85, 0.85, 0.83, 1)
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (0.4, 0.1, -0.3); sun.data.energy = 3.5
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam

@@ -31,6 +31,31 @@ for k, n in enumerate(names):
     VV.append(V); TT.append(T + off); TID.append(np.full(len(T), k)); off += len(V)
 VV, TT, TID = np.vstack(VV), np.vstack(TT), np.concatenate(TID)
 BVH = BVHTree.FromPolygons(VV.tolist(), TT.tolist(), epsilon=0.0)
+PV, PT, off = [], [], 0
+for f in sorted(os.listdir("dbg_out/c_userprint")):
+    if not f.endswith(".stl"):
+        continue
+    o = parts[CY] if f.endswith("Cytoplasm.stl") else load("dbg_out/c_userprint/" + f, "printed_" + f)
+    me = o.data
+    V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get("co", V); V = V.reshape(-1, 3)
+    me.calc_loop_triangles()
+    T = np.empty(len(me.loop_triangles) * 3, np.int64); me.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3)
+    if f.endswith("Cytoplasm.stl"):                   # only the main body printed: the loose bits that sat
+        e_ = np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]   # inside missing organelles fell / failed
+        nc_, lb_ = connected_components(coo_matrix((np.ones(len(e_)), (e_[:, 0], e_[:, 1])), shape=(len(V), len(V))), directed=False)
+        big = np.bincount(lb_[T[:, 0]]).argmax()
+        T = T[lb_[T[:, 0]] == big]
+        print("GAP cytoplasm: %d loose bits not printed" % (nc_ - 1))
+    PV.append(V); PT.append(T + off); off += len(V)
+PBVH = BVHTree.FromPolygons(np.vstack(PV).tolist(), np.vstack(PT).tolist(), epsilon=0.0)
+
+
+def void_depth(p, n):
+    """depth of EMPTY space below p in the pink print (None if p is inside pink material)"""
+    loc, nor, idx, dist = PBVH.ray_cast(p.tolist(), (-n).tolist(), 60.0)
+    if loc is None or float(np.dot(nor, -n)) > 0:
+        return None
+    return dist
 
 
 def column(p, n):
@@ -122,10 +147,14 @@ for s in socks:
     for ix in range(nx):
         for iy in range(ny):
             p = org + U * (lo[0] + ix * S) + W * (lo[1] + iy * S) - n * 0.003
+            dv = void_depth(p, n)
+            if dv is None:
+                continue
             r = column(p, n)
+            TOP[ix, iy], DA[ix, iy] = (r[0], dv) if r else (-2, dv)
             if r:
-                TOP[ix, iy], DT[ix, iy], DA[ix, iy] = r
-    M = TOP >= 0
+                DT[ix, iy] = min(r[1], dv)
+    M = TOP != -1
     lab, nl = ndimage.label(M)
     Vp = s["V"][np.abs(s["V"] @ n - dd) < 0.05]
     pix = np.clip(np.round((np.c_[Vp @ U, Vp @ W] - lo) / S).astype(int), 0, [nx - 1, ny - 1])
@@ -145,7 +174,8 @@ for s in socks:
     nz = int(np.ceil((DA.max() + 0.5) / S)) + 3
     w = (np.arange(nz) - 2) * S
     Fall = np.minimum(np.minimum((DA - CLR)[:, :, None] - w, w + 1e-4), (SD - CLR)[:, :, None])
-    host = np.bincount(TOP[M]).argmax()                   # the organelle most of the opening belongs to
+    host = np.bincount(TOP[M & (TOP >= 0)]).argmax()
+    TOP[M & (TOP == -2)] = host                   # the organelle most of the opening belongs to
     Fin = np.full(Fall.shape, -1.0)
     pieces_here = []
     for k in np.unique(TOP[M]):
