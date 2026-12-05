@@ -1,8 +1,9 @@
 import bpy, sys, os, math, struct, json, numpy as np
+GO = os.environ.get("GOUT", "gap_out"); GB = os.environ.get("GBG", "dbg_out/c_userprint2"); GBC = os.environ.get("GBGCOL", "Pink")
 from mathutils import Vector
 from bpy_extras.object_utils import world_to_camera_view
-HEX = {"Pink": "E8AFCF", "Green": "00AE42", "Orange": "FF6A13", "Mandarin": "F99963", "Yellow": "F4EE2A", "Chocolate": "4D3324", "Magenta": "EC008C", "Plum": "950051", "Red": "C12E1F"}
-COL = {"M_Lysosome": "Green", "M_Mitochondria": "Orange", "M_Phagosome": "Mandarin", "M_Vesicles": "Yellow", "M_Phagosome_core": "Chocolate", "M_Vesicles_MVB": "Magenta", "M_Lysosomes_dense": "Plum", "M_Granules": "Red"}
+HEX = {"Terracotta": "B15533", "Brown": "9D432C", "Core": "FF7A1A", "Pink": "E8AFCF", "Green": "00AE42", "Orange": "FF6A13", "Mandarin": "F99963", "Yellow": "F4EE2A", "Chocolate": "4D3324", "Magenta": "EC008C", "Plum": "950051", "Red": "C12E1F"}
+COL = {"T_Lysosome": "Green", "T_Mitochondria": "Orange", "T_Vesicles": "Yellow", "T_Cristae": "Red", "T_Granules": "Red", "T_ER": "Terracotta", "T_Golgi": "Terracotta", "T_Lysosomes_dense": "Plum", "M_Lysosome": "Green", "M_Mitochondria": "Orange", "M_Phagosome": "Mandarin", "M_Vesicles": "Yellow", "M_Phagosome_core": "Chocolate", "M_Vesicles_MVB": "Magenta", "M_Lysosomes_dense": "Plum", "M_Granules": "Red"}
 sc = bpy.context.scene
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 def lin(h):
@@ -25,27 +26,27 @@ def save(ob, p):
     rec = np.zeros(len(F), dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])); rec["n"], rec["v"] = nrm, T
     with open(p, "wb") as fh:
         fh.write(b"immune synapse gap fill".ljust(80, b" ")); fh.write(struct.pack("<I", len(F))); fh.write(rec.tobytes())
-man = json.load(open("gap_out/manifest.json"))
+man = json.load(open(GO + "/manifest.json"))
 pcs = []
 for p in man["pieces"]:
-    ob = load("gap_out/" + p["file"])
+    ob = load(GO + "/" + p["file"])
     nt = len(ob.data.polygons)
     if nt > 30000:                                       # dense marching-cubes mesh -> lighter, same shape
         bpy.context.view_layer.objects.active = ob
         md = ob.modifiers.new("d", 'DECIMATE'); md.ratio = 30000 / nt
         bpy.ops.object.modifier_apply(modifier="d")
-        save(ob, "gap_out/" + p["file"])
+        save(ob, GO + "/" + p["file"])
         print("DEC", p["file"], nt, "->", len(ob.data.polygons))
     mat(ob, COL[p["organelle"]]); pcs.append((p, ob))
-for f in sorted(os.listdir("dbg_out/c_userprint2")):
+for f in sorted(os.listdir(GB)):
     if f.endswith(".stl"):
-        mat(load("dbg_out/c_userprint2/" + f), "Pink")
+        mat(load(GB + "/" + f), "Brown" if "Nucleus" in f else GBC)
 w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (0.85, 0.85, 0.83, 1)
 sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (0.4, 0.1, -0.3); sun.data.energy = 3.5
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam
 allv = np.vstack([np.array([v.co[:] for v in o.data.vertices]) for o in sc.objects if o.type == 'MESH'])
 tgt = Vector(((allv.min(0) + allv.max(0)) / 2).tolist())
-a, e = math.radians(10), math.radians(55)
+a, e = math.radians(float(os.environ.get("GAZ", 10))), math.radians(float(os.environ.get("GEL", 55)))
 cam.location = tgt + Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e))) * 380
 cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler(); cam.data.lens = 70
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 16; sc.cycles.use_denoising = True
@@ -56,5 +57,5 @@ for p, ob in pcs:
     c = world_to_camera_view(sc, cam, Vector(p["centre"]))
     labels.setdefault(p["hole"], None) or None
     labels[p["hole"]] = (c.x * 1200, (1 - c.y) * 933)
-json.dump(labels, open("gap_out/labels.json", "w"))
+json.dump(labels, open(GO + "/labels.json", "w"))
 bpy.ops.render.render(write_still=True)

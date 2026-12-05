@@ -48,7 +48,7 @@ def rot_to(a, b):
 
 
 objects = []                                              # (name, [(colour, partname, V, F)], is_piece)
-title = "Macrophage_Gap_Fill_Pieces"
+title = _t if (_t := __import__("os").environ.get("GTITLE")) else "Macrophage_Gap_Fill_Pieces"
 for src in SRC.split(","):
     man = json.load(open(os.path.join(src, "manifest.json")))
     cell = "T" if man["plate"].startswith("E1") else "M"
@@ -131,17 +131,16 @@ prep = keep
 
 # plates: ONE colour per plate (all the green pieces of both cells together, all the red ...). A piece made of two
 # colours (mitochondrion + cristae, nucleus + nucleolus, phagosome + its core) goes with its main colour (slot 1).
+import os as _os
+BINS = [b.split("+") for b in _os.environ.get("GBINS", "Orange+Green+Mandarin+Yellow,Chocolate+Magenta+Plum+Red").split(",")]
 main_col = [o[1][0][0][0] for o in prep]
-BINS = (["Orange", "Green", "Mandarin", "Yellow"], ["Chocolate", "Magenta", "Plum", "Red"])
-bins = [list(b) for b in BINS if any(c in main_col for c in b)]  # two plates, 4 slots each
-for i, o in enumerate(prep):
-    for q in o[1]:
-        b_ = next(b for b in bins if main_col[i] in b)
-        if q[0][0] not in b_:
-            b_.append(q[0][0])
+cols_of = [{q[0][0] for q in o[1]} for o in prep]
+home = [next(k for k, b in enumerate(BINS) if c <= set(b)) for c in cols_of]   # first plate that has all its colours
+bins = [BINS[k] for k in sorted(set(home))]
+home = [bins.index(BINS[k]) for k in home]
 plates = []                                               # (colour list, [(obj index, cx, cy)])
 for b in bins:
-    objs = [i for i in range(len(prep)) if main_col[i] in b]
+    objs = [i for i in range(len(prep)) if bins[home[i]] is b]
     order = sorted(objs, key=lambda i: -prep[i][3][1])
     cur, x, y, shelf = [], MARGIN, MARGIN, 0.0
     for i in order:
