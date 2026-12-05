@@ -93,6 +93,41 @@ for name, parts, is_piece in objects:
     off = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
     prep.append((name, [(c_, nm, V - off, F) for c_, nm, V, F in parts], is_piece, hi - lo))
 
+# tiny pieces (granules, vesicles) as single objects make Orca ask "inches? convert" and blow them up x25.4: put all
+# the small pieces of one colour into ONE object (its parts lie in a row, 3 mm apart, each printed on its own)
+SMALL = 10.0
+merged, keep = {}, []
+for o in prep:
+    name, parts, is_piece, size = o
+    if is_piece and max(size) < SMALL:
+        merged.setdefault(parts[0][0][0], []).append(o)
+    else:
+        keep.append(o)
+for col, lst in sorted(merged.items()):
+    parts, x, y, row_d, W = [], 0.0, 0.0, 0.0, 60.0
+    for name, ps, _, size in sorted(lst, key=lambda o: -o[3][1]):
+        if x + size[0] > W:
+            x, y, row_d = 0.0, y + row_d + 3.0, 0.0
+        sh = np.array([x + size[0] / 2, y + size[1] / 2, 0])
+        parts += [(c_, name + "__" + nm, V + sh, F) for c_, nm, V, F in ps]
+        x += size[0] + 3.0
+        row_d = max(row_d, size[1])
+    allv = np.vstack([q[2] for q in parts])
+    lo, hi = allv.min(0), allv.max(0)
+    off = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    keep.append(("Small_pieces_" + col, [(c_, nm, V - off, F) for c_, nm, V, F in parts], True, hi - lo))
+for o in [o for o in keep if o[0].startswith("Small_pieces_") and max(o[3]) < SMALL]:   # still tiny: ride along
+    keep.remove(o)                                        # with the biggest piece of its colour (or any piece)
+    cands = [t for t in keep if t[2] and t[1][0][0][0] == o[1][0][0][0]] or [t for t in keep if t[2]]
+    t = max(cands, key=lambda t: t[3][0] * t[3][1])
+    sh = np.array([t[3][0] / 2 + 3.0 + o[3][0] / 2, 0, 0])
+    parts = t[1] + [(c_, nm, V + sh, F) for c_, nm, V, F in o[1]]
+    allv = np.vstack([q[2] for q in parts])
+    lo, hi = allv.min(0), allv.max(0)
+    off = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    keep[keep.index(t)] = (t[0] + "_and_small", [(c_, nm, V - off, F) for c_, nm, V, F in parts], True, hi - lo)
+prep = keep
+
 # plates: ONE colour per plate (all the green pieces of both cells together, all the red ...). A piece made of two
 # colours (mitochondrion + cristae, nucleus + nucleolus, phagosome + its core) goes with its main colour (slot 1).
 main_col = [o[1][0][0][0] for o in prep]
@@ -145,6 +180,8 @@ mi = {c: k for k, c in enumerate(allc)}
 base = '   <basematerials id="900">\n%s   </basematerials>\n' % "".join(
     '    <base name="%s" displaycolor="#%sFF"/>\n' % (c[0], c[2]) for c in allc)
 sub_path = "/3D/Objects/object_1.model"
+_r = round(len(plates) ** 0.5)                            # Orca's plate grid: columns as PartPlateList::compute_colum_count
+NCOL = _r + 1 if len(plates) ** 0.5 > _r else _r
 sub, main_objs, items, cfg, plate_xml = [], [], [], [], []
 mesh_id, obj_id, ident = 1, 1000, 100
 report = []
@@ -168,7 +205,7 @@ for k, (b, cur) in enumerate(plates):
         main_objs.append('  <object id="%d" p:UUID="%s" type="model">\n   <components>\n%s   </components>\n  </object>\n'
                          % (obj_id, U(), "".join(comps)))
         items.append('  <item objectid="%d" p:UUID="%s" transform="1 0 0 0 1 0 0 0 1 %.4f %.4f 0"/>\n'
-                     % (obj_id, U(), cx + k * BED * 1.2, cy))
+                     % (obj_id, U(), cx + (k % NCOL) * BED * 1.2, cy - (k // NCOL) * BED * 1.2))
         comp = '    <metadata key="xy_contour_compensation" value="-0.1"/>\n' if is_piece else ""
         cfg.append('  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="%d"/>\n%s%s  </object>\n'
                    % (obj_id, name, slot[parts[0][0][0]], comp, "".join(cparts)))
