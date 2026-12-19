@@ -7,18 +7,18 @@ sc = bpy.context.scene
 sc.unit_settings.system = 'METRIC'; sc.unit_settings.length_unit = 'CENTIMETERS'
 
 # ---------- dimensions (metres) : total height = 0.45 m ----------
+# proportions measured from the reference photo
 H        = 0.45
-CAP_H    = 0.070      # cap height
-CAP_R    = 0.048      # cap radius
-RING_H   = 0.007      # peach ring
-RING_R   = 0.0488
-BODY_Z0  = CAP_H + RING_H          # 0.077
-BODY_R   = 0.046                   # round part radius
-CRIMP_H  = 0.040                   # flat sealed end
-CRIMP_W  = 0.132
+CAP_A, CAP_B = 0.0680, 0.0342     # oval cap half-width / half-depth
+CAP_H    = 0.076                  # white part of cap
+BAND_H   = 0.013                  # peach stripe (flush, top of cap)
+CAP_TOP  = CAP_H + BAND_H         # 0.089
+CRIMP_H  = 0.033
+CRIMP_W  = 0.163
 CRIMP_T  = 0.0036
-BODY_Z1  = H - CRIMP_H + 0.004     # body ends hidden inside crimp
-BODY_W_END = 0.126                 # body width at the top
+BODY_Z0  = CAP_TOP + 0.0015
+BODY_Z1  = H - CRIMP_H + 0.004
+BODY_A0, BODY_B0 = 0.0676, 0.0336 # oval at the bottom of the body
 BODY_T_END = 0.0024
 
 def mat(name, rgb, rough, coat=0.0):
@@ -28,11 +28,12 @@ def mat(name, rgb, rough, coat=0.0):
     p.inputs["Roughness"].default_value = rough
     if "Coat Weight" in p.inputs: p.inputs["Coat Weight"].default_value = coat
     return m
-M_TUBE = mat("Tube_White", (0.85, 0.85, 0.84), 0.32, 0.3)
-M_CAP  = mat("Cap_White",  (0.88, 0.88, 0.87), 0.42)
-M_RING = mat("Ring_Peach", (0.90, 0.30, 0.17), 0.4)
+M_TUBE = mat("Tube_White", (0.85, 0.85, 0.84), 0.30, 0.3)
+M_CAP  = mat("Cap_White",  (0.87, 0.87, 0.86), 0.38, 0.2)
+M_RING = mat("Ring_Peach", (0.88, 0.24, 0.11), 0.35, 0.2)
 
 def obj_from_bm(bm, name, material, smooth=True):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(name, me); sc.collection.objects.link(ob)
     me.materials.append(material)
@@ -40,71 +41,83 @@ def obj_from_bm(bm, name, material, smooth=True):
         for p in me.polygons: p.use_smooth = True
     return ob
 
-def smoothstep(x):
-    x = max(0.0, min(1.0, x)); return x*x*(3-2*x)
+def ellipse_per(a, b):
+    return math.pi*(3*(a+b) - math.sqrt((3*a+b)*(a+3*b)))
 
-# ---------- BODY (lofted: round -> flat) ----------
-N, M = 128, 120
-bm = bmesh.new(); rings = []
+N = 160
+def loft(sections, close_bottom=True, close_top=True):
+    """sections: list of (z, a, b, sharp)"""
+    bm = bmesh.new(); rings = []
+    for z, a, b, sh in sections:
+        ring = []
+        for j in range(N):
+            t = 2*math.pi*j/N
+            y = b*math.copysign(abs(math.sin(t))**(1+sh), math.sin(t))
+            ring.append(bm.verts.new((a*math.cos(t), y, z)))
+        rings.append(ring)
+    for i in range(len(rings)-1):
+        for j in range(N):
+            bm.faces.new((rings[i][j], rings[i][(j+1)%N], rings[i+1][(j+1)%N], rings[i+1][j]))
+    if close_bottom: bm.faces.new(list(reversed(rings[0])))
+    if close_top: bm.faces.new(rings[-1])
+    return bm
+
+# ---------- BODY (oval -> flat seal), perimeter kept like a real tube ----------
+M = 140; secs = []
+P0 = ellipse_per(BODY_A0, BODY_B0)
 for i in range(M+1):
-    s = i / M
+    s = i/M
     z = BODY_Z0 + s*(BODY_Z1-BODY_Z0)
-    # side profile: convex, thickness goes smoothly to ~0 at the seal
-    b = BODY_T_END/2 + (BODY_R - BODY_T_END/2) * (1 - s**1.7)**0.7
-    # width: keep the (ellipse) perimeter of the real tube, so no waist
-    P = 2*math.pi*BODY_R + (4*BODY_W_END/2 - 2*math.pi*BODY_R) * s
-    lo, hi = b, 0.2
+    b = BODY_T_END/2 + (BODY_B0 - BODY_T_END/2) * (1 - s**1.45)**0.8
+    lo, hi = b, 0.3
     for _ in range(60):
         a = (lo+hi)/2
-        per = math.pi*(3*(a+b) - math.sqrt((3*a+b)*(a+3*b)))
-        lo, hi = (a, hi) if per < P else (lo, a)
-    e = 1 - b/BODY_R
-    if s < 0.03:
-        k = math.sin(0.5*math.pi*s/0.03); a *= (0.94+0.06*k); b *= (0.94+0.06*k)
-    ring = []
-    for j in range(N):
-        t = 2*math.pi*j/N
-        # lens-ish section: sides get sharper as it flattens
-        y = b*math.copysign(abs(math.sin(t))**(1+0.35*e), math.sin(t))
-        ring.append(bm.verts.new((a*math.cos(t), y, z)))
-    rings.append(ring)
-for i in range(M):
-    for j in range(N):
-        bm.faces.new((rings[i][j], rings[i][(j+1)%N], rings[i+1][(j+1)%N], rings[i+1][j]))
-bm.faces.new(list(reversed(rings[0]))); bm.faces.new(rings[-1])
-bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-body = obj_from_bm(bm, "Tube_Body", M_TUBE)
+        lo, hi = (a, hi) if ellipse_per(a, b) < P0 else (lo, a)
+    if s < 0.025:                         # small roll-in at the cap seam
+        k = math.sin(0.5*math.pi*s/0.025); f = 0.993 + 0.007*k; a *= f; b *= f
+    secs.append((z, a, b, 0.45*(1 - b/BODY_B0)))
+body = obj_from_bm(loft(secs), "Tube_Body", M_TUBE)
+print("body width bottom/top cm:", round(secs[0][1]*200,2), round(secs[-1][1]*200,2))
 
-# ---------- CRIMP (flat sealed end) ----------
+# ---------- CRIMP (flat sealed end with vertical serrations) ----------
 bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, H-CRIMP_H/2))
 crimp = bpy.context.object; crimp.name = "Tube_Crimp"
 crimp.scale = (CRIMP_W, CRIMP_T, CRIMP_H); bpy.ops.object.transform_apply(scale=True)
 bv = crimp.modifiers.new("Bevel", 'BEVEL'); bv.width = 0.0012; bv.segments = 4
 crimp.data.materials.append(M_TUBE); bpy.ops.object.shade_smooth()
-# embossed seal ridges (no text)
-ridges = []
-for k in range(7):
-    z = H - 0.006 - k*0.0035
+parts = []
+SER_H = 0.009; pitch = 0.0028
+n = int((CRIMP_W-0.006)/pitch)
+for k in range(n):
+    x = -(n-1)*pitch/2 + k*pitch
     for side in (-1, 1):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, side*CRIMP_T/2, z))
-        r = bpy.context.object; r.scale = (CRIMP_W-0.012, 0.0006, 0.0011)
-        bpy.ops.object.transform_apply(scale=True); ridges.append(r)
-for r in ridges: r.select_set(True)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(x, side*CRIMP_T/2, H-0.0015-SER_H/2))
+        r = bpy.context.object; r.scale = (0.0011, 0.0010, SER_H)
+        bpy.ops.object.transform_apply(scale=True); parts.append(r)
+# thin line under the serrations
+for side in (-1, 1):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, side*CRIMP_T/2, H-0.0015-SER_H-0.0015))
+    r = bpy.context.object; r.scale = (CRIMP_W-0.006, 0.0008, 0.0009)
+    bpy.ops.object.transform_apply(scale=True); parts.append(r)
+for r in parts: r.select_set(True)
 crimp.select_set(True); bpy.context.view_layer.objects.active = crimp
 bpy.ops.object.join()
 
-# ---------- CAP ----------
-bpy.ops.mesh.primitive_cylinder_add(vertices=128, radius=CAP_R, depth=CAP_H, location=(0, 0, CAP_H/2))
-cap = bpy.context.object; cap.name = "Cap"
-bv = cap.modifiers.new("Bevel", 'BEVEL'); bv.width = 0.007; bv.segments = 8; bv.limit_method = 'ANGLE'
-cap.data.materials.append(M_CAP); bpy.ops.object.shade_smooth()
-cap.data.shade_smooth() if hasattr(cap.data, "shade_smooth") else None
+# ---------- CAP (oval, same width as body, rounded bottom edge) ----------
+R = 0.011
+secs = []
+for i in range(25):                        # rounded bottom edge
+    ang = 0.5*math.pi*i/24
+    z = R - R*math.cos(ang); inset = R - R*math.sin(ang)
+    secs.append((z, CAP_A-inset, CAP_B-inset, 0))
+secs.append((CAP_H-0.0006, CAP_A, CAP_B, 0))
+secs.append((CAP_H, CAP_A-0.0006, CAP_B-0.0006, 0))
+cap = obj_from_bm(loft(secs), "Cap", M_CAP)
 
-# ---------- PEACH RING ----------
-bpy.ops.mesh.primitive_cylinder_add(vertices=128, radius=RING_R, depth=RING_H, location=(0, 0, CAP_H + RING_H/2))
-ring = bpy.context.object; ring.name = "Cap_Ring"
-bv = ring.modifiers.new("Bevel", 'BEVEL'); bv.width = 0.0015; bv.segments = 4; bv.limit_method = 'ANGLE'
-ring.data.materials.append(M_RING); bpy.ops.object.shade_smooth()
+# ---------- PEACH STRIPE (flush band on top of the cap) ----------
+secs = [(CAP_H, CAP_A-0.0006, CAP_B-0.0006, 0), (CAP_H+0.0006, CAP_A, CAP_B, 0),
+        (CAP_TOP-0.0008, CAP_A, CAP_B, 0), (CAP_TOP, CAP_A-0.0012, CAP_B-0.0012, 0)]
+ring = obj_from_bm(loft(secs), "Cap_Ring", M_RING)
 
 # parent everything to an empty at origin
 root = bpy.data.objects.new("SunCream_Tube_45cm", None); sc.collection.objects.link(root)
@@ -130,7 +143,7 @@ print("SIZE cm  X=%.2f Y=%.2f Z=%.2f" % ((max(xs)-min(xs))*100,(max(ys)-min(ys))
 # ---------- preview renders (transparent background) ----------
 sc.render.engine = 'CYCLES'; sc.cycles.samples = 96; sc.cycles.use_denoising = True
 sc.render.film_transparent = True
-sc.render.resolution_x = 900; sc.render.resolution_y = 1200
+sc.render.resolution_x = 1000; sc.render.resolution_y = 1300
 sc.view_settings.view_transform = 'AgX'
 w = bpy.data.worlds.new("W"); sc.world = w; w.use_nodes = True
 w.node_tree.nodes["Background"].inputs[0].default_value = (0.8, 0.82, 0.85, 1)
@@ -149,3 +162,4 @@ def shot(loc, fname):
 shot((0.0, -1.25, 0.26), "preview_front.png")
 shot((0.85, -0.9, 0.42), "preview_angle.png")
 shot((1.25, 0.0, 0.24), "preview_side.png")
+
