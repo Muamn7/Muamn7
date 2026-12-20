@@ -165,17 +165,21 @@ def body_sdf(p):
 
     # near hind leg: big thigh, lower leg hangs, paw rests against the phone side
     d = smin(d, ellipsoid(p, (2.0, -5.4, 5.0), (6.0, 3.6, 5.6)), 3.0)
-    d = smin(d, chain(p, [(-0.6, -6.6, 1.8), (-3.0, -7.2, -3.0), (-2.6, -7.3, -7.8), (-1.6, -7.2, -10.4)],
-                      [3.0, 2.5, 2.1, 2.0]), 1.2)
-    d = smin(d, ellipsoid(p, (-1.2, -7.1, -11.6), (2.2, 2.6, 2.9)), 1.0)   # hanging paw
+    # (short, stays close to the phone; the foot bends forward against the phone side)
+    d = smin(d, chain(p, [(0.4, -6.6, 2.0), (-2.0, -7.0, -1.8), (-2.2, -7.1, -5.6)],
+                      [3.1, 2.6, 2.2]), 1.4)
+    d = smin(d, round_cone(p, (-2.2, -7.1, -5.6), (-0.4, -7.0, -7.6), 2.2, 2.3), 0.9)   # foot
+    d = smin(d, ellipsoid(p, (-0.6, -7.0, -7.9), (1.9, 2.6, 2.2)), 0.8)               # paw
     # far hind leg tucked
     d = smin(d, ellipsoid(p, (2.4, 6.2, 4.6), (5.8, 3.2, 5.0)), 3.0)
     d = smin(d, chain(p, [(2.0, 7.5, 1.6), (9.0, 7.6, 1.7)], [2.0, 1.9]), 1.0)
 
-    # thick fluffy tail hanging at the far end, tip curling inward
-    d = smin(d, chain(p, [(-3.0, 2.8, 6.6), (-7.0, 2.6, 4.0), (-10.0, 1.2, -1.5),
-                          (-10.8, -0.6, -7.5), (-9.4, -2.4, -12.4), (-6.6, -3.4, -15.0)],
-                      [2.9, 2.8, 2.7, 2.5, 2.2, 1.9], 1.0), 1.8)
+    # long fluffy tail: leaves the rump, swings out past the leg, hangs lowest,
+    # and the tip curls back toward the leg (the last thing at the end is the tail)
+    d = smin(d, chain(p, [(-3.0, 2.0, 6.8), (-8.0, 0.8, 4.8), (-12.2, -1.4, 0.0),
+                          (-13.4, -3.6, -6.5), (-12.6, -5.2, -12.5), (-10.0, -6.0, -16.6),
+                          (-6.8, -6.2, -18.0)],
+                      [2.8, 2.7, 2.6, 2.4, 2.1, 1.8, 1.5], 1.0), 1.8)
     return d
 
 # ------------------------------------------------------------------ carved details
@@ -211,7 +215,7 @@ def build_grooves():
         g.append((pts, 0.28))
     # toes on the hanging back paw
     for dy in (-0.9, 0.9):
-        a = surface_point((-1.6, -7.1 + dy, -14.0)); b = surface_point((-2.8, -7.1 + dy, -13.0))
+        a = surface_point((-1.0, -7.0 + dy, -10.4)); b = surface_point((-2.0, -7.0 + dy, -9.4))
         g.append(([a, b], 0.2))
     return g
 
@@ -263,7 +267,7 @@ def main():
 
     grooves = build_grooves()
     f = lambda P: cat_sdf(P, grooves, a.flat, not a.nofur)
-    lo = np.array([-15.0, -17.0, -19.0]) + 0.37 * a.res; hi = np.array([40.0, 15.0, 26.0])
+    lo = np.array([-18.0, -17.0, -22.0]) + 0.37 * a.res; hi = np.array([40.0, 15.0, 26.0])
     if a.flat:
         lo[2] = -1.0 + 0.37 * a.res
     n = np.ceil((hi - lo) / a.res).astype(int) + 1
