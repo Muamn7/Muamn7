@@ -45,6 +45,47 @@ def round_cone(p, a, b, ra, rb):
     h = np.clip((pa @ ba) / (ba @ ba), 0.0, 1.0)
     return length(pa - h[:, None] * ba) - (ra + (rb - ra) * h)
 
+def catmull_rom(ctrl, n=60):
+    """Smooth curve through the control points (centripetal Catmull-Rom)."""
+    P = np.asarray(ctrl, float)
+    P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+    out = []
+    segs = len(P) - 3
+    per = max(2, n // segs)
+    for i in range(segs):
+        p0, p1, p2, p3 = P[i:i + 4]
+        t0 = 0.0
+        t1 = t0 + np.linalg.norm(p1 - p0) ** 0.5
+        t2 = t1 + np.linalg.norm(p2 - p1) ** 0.5
+        t3 = t2 + np.linalg.norm(p3 - p2) ** 0.5
+        for t in np.linspace(t1, t2, per, endpoint=(i == segs - 1)):
+            a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
+            a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
+            a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
+            b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
+            b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
+            out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
+    return np.array(out)
+
+def smooth_tube(p, ctrl, r0, r1, n=60):
+    """Tube along a smooth spline, radius tapering smoothly from r0 to r1."""
+    C = catmull_rom(ctrl, n)
+    seg = np.linalg.norm(np.diff(C, axis=0), axis=1)
+    u = np.concatenate([[0], np.cumsum(seg)]) / seg.sum()
+    R = r0 + (r1 - r0) * (u * u * (3 - 2 * u))         # smooth taper
+    lo_, hi_ = C.min(0) - r0 - 4, C.max(0) + r0 + 4
+    d = np.full(len(p), 1e3)
+    near = np.all((p > lo_) & (p < hi_), axis=1)       # only evaluate near the tail (speed)
+    q = p[near]
+    dq = np.full(len(q), 1e3)
+    for i in range(len(C) - 1):
+        dq = np.minimum(dq, round_cone(q, C[i], C[i + 1], R[i], R[i + 1]))
+    d[near] = dq
+    if (~near).any():                                   # far away: distance to the bounding box is enough
+        far = p[~near]
+        d[~near] = length(np.maximum(np.maximum(lo_ - far, far - hi_), 0)) + 3.0
+    return d
+
 def chain(p, pts, radii, k=0.8):
     d = None
     for i in range(len(pts) - 1):
@@ -176,10 +217,9 @@ def body_sdf(p):
 
     # long fluffy tail: leaves the rump, swings out past the leg, hangs lowest,
     # and the tip curls back toward the leg (the last thing at the end is the tail)
-    d = smin(d, chain(p, [(-3.0, 2.0, 6.8), (-8.0, 0.8, 4.8), (-12.2, -1.4, 0.0),
-                          (-13.4, -3.6, -6.5), (-12.6, -5.2, -12.5), (-10.0, -6.0, -16.6),
-                          (-6.8, -6.2, -18.0)],
-                      [2.8, 2.7, 2.6, 2.4, 2.1, 1.8, 1.5], 1.0), 1.8)
+    d = smin(d, smooth_tube(p, [(-2.5, 2.0, 6.8), (-8.5, 0.6, 4.4), (-12.6, -1.8, -1.5),
+                                (-13.0, -4.0, -9.0), (-10.8, -5.6, -15.2), (-6.6, -6.2, -18.0)],
+                            2.8, 1.5), 1.8)
     return d
 
 # ------------------------------------------------------------------ carved details
